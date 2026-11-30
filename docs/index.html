@@ -98,6 +98,7 @@
       <tr><td>Windows, no installation</td><td><a data-file="RitDownloader-Portable-Windows.zip" href="#">Portable (.zip)</a></td><td class="small">Unzip and run RitDownloader.exe</td></tr>
       <tr><td>Mac with Apple Silicon (M1 to M4)</td><td><a data-file="RitDownloader-macOS-AppleSilicon.dmg" href="#">Disk image (.dmg)</a></td><td class="small">macOS 11 or newer</td></tr>
       <tr><td>Mac with an Intel processor</td><td><a data-file="RitDownloader-macOS-Intel.dmg" href="#">Disk image (.dmg)</a></td><td class="small">macOS 11 or newer</td></tr>
+      <tr><td><b>Any computer, offline</b><br><span class="small">for a USB stick or to share</span></td><td><a id="kitLink" href="#">All installers (.zip)</a></td><td class="small">Windows + Mac installers, a "Start here" guide and checksums. No internet needed to install.</td></tr>
     </table>
     <p class="small">Not sure which Mac you have? Apple menu &rsaquo; About This Mac. If it says "Chip: Apple M&hellip;", choose Apple Silicon. &middot; <a id="allReleases" href="#">All versions and release notes</a></p>
   </section>
@@ -139,6 +140,14 @@
       const r = c && c.getExtension("WEBGL_debug_renderer_info") && c.getParameter(c.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
       if (r && /Intel|AMD|Radeon/i.test(r) && !/Apple/i.test(r)) { file = "RitDownloader-macOS-Intel.dmg"; label = "Download for Mac (Intel)"; }
     } catch (e) {}
+  }
+  // the offline kit's name contains the version: look it up in the latest release
+  if (repo) {
+    document.getElementById("kitLink").href = `https://github.com/${repo}/releases/latest`;
+    fetch(`https://api.github.com/repos/${repo}/releases/latest`).then(r => r.json()).then(rel => {
+      const a = (rel.assets || []).find(x => /Offline-Installers\.zip$/.test(x.name));
+      if (a) { const l = document.getElementById("kitLink"); l.href = a.browser_download_url; l.textContent = `All installers (.zip, ${Math.round(a.size / 1048576)} MB)`; }
+    }).catch(() => {});
   }
   if (file && repo) {
     document.getElementById("mainBtn").href = base + file;

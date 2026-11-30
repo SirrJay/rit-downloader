@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Rit Downloader {{VERSION}}</title>
+<style>
+  :root { --bg:#0e1015; --s:#161920; --b:#2a303b; --t:#e9ebf1; --m:#9199a8; --a:#7c6cff; --a2:#9a8dff; --ok:#2fbf71; --w:#f0a23b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--t); font:16px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 22px 60px; }
+  header { display:flex; align-items:center; gap:12px; font-size:20px; font-weight:650; }
+  header .logo { width:40px; height:40px; border-radius:11px; background:linear-gradient(135deg,#8b7bff,#5b3df5); display:grid; place-items:center; color:#fff; font-size:22px; }
+  header b { color:var(--a2); }
+  h1 { font-size: clamp(28px,4vw,40px); margin: 30px 0 8px; letter-spacing:-.02em; }
+  .lead { color:var(--m); font-size:18px; margin:0 0 26px; }
+  .big { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom: 10px; }
+  .btn { display:inline-flex; align-items:center; gap:10px; background:var(--a); color:#fff; text-decoration:none; font-weight:650; padding:14px 22px; border-radius:12px; font-size:17px; }
+  .btn:hover { background:var(--a2); }
+  .btn.ghost { background:transparent; border:1px solid var(--b); color:var(--t); font-size:15px; padding:11px 16px; }
+  .note { color:var(--m); font-size:14px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top: 34px; }
+  .card { background:var(--s); border:1px solid var(--b); border-radius:16px; padding:22px; }
+  .card h2 { margin:0 0 4px; font-size:21px; }
+  .card .sub { color:var(--m); font-size:14px; margin-bottom:14px; }
+  .files { display:flex; flex-direction:column; gap:8px; margin-bottom: 16px; }
+  .file { display:flex; justify-content:space-between; align-items:center; gap:10px; background:#1d2129; border:1px solid var(--b); border-radius:10px; padding:10px 12px; color:var(--t); text-decoration:none; }
+  .file:hover { border-color: var(--a); }
+  .file span { color: var(--m); font-size: 13px; }
+  ol { padding-left: 20px; margin: 0; }
+  li { margin: 7px 0; }
+  .warn { border-left:3px solid var(--w); background:rgba(240,162,59,.08); padding:10px 14px; border-radius:8px; font-size:14px; margin-top:14px; }
+  code { background:#1d2129; border:1px solid var(--b); border-radius:6px; padding:1px 6px; font-size: 13px; }
+  details { background:var(--s); border:1px solid var(--b); border-radius:12px; padding:14px 18px; margin-top:12px; }
+  summary { cursor:pointer; font-weight:600; }
+  details p, details li { color: var(--m); font-size: 15px; }
+  pre { background:#1d2129; border:1px solid var(--b); border-radius:8px; padding:10px 12px; overflow:auto; font-size:13px; color:var(--t); }
+  footer { color:var(--m); font-size:13px; margin-top:40px; border-top:1px solid var(--b); padding-top:16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="logo">⬇</div> Rit <b>Downloader</b> <span class="note">&nbsp;version {{VERSION}}</span></header>
+
+  <h1>Install Rit Downloader</h1>
+  <p class="lead">Everything you need is in this folder. No internet connection is needed to install. Download videos, music and software, and watch them in the built-in player.</p>
+
+  <div class="big" id="auto"></div>
+  <p class="note" id="autoNote"></p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Windows</h2>
+      <div class="sub">Windows 10 or 11, 64-bit (also Windows 11 on ARM)</div>
+      <div class="files">
+        <a class="file" href="Windows/RitDownloader-Setup-Windows.exe">Installer (recommended) <span>{{SIZE_WIN_SETUP}}</span></a>
+        <a class="file" href="Windows/RitDownloader-Portable-Windows.zip">Portable, no installation <span>{{SIZE_WIN_ZIP}}</span></a>
+      </div>
+      <ol>
+        <li>Double-click <b>RitDownloader-Setup-Windows.exe</b>.</li>
+        <li>If a blue "Windows protected your PC" box appears, click <b>More info</b>, then <b>Run anyway</b>.</li>
+        <li>Follow the steps. No administrator rights are needed. To install for every user of the computer, choose "Install for all users" (this needs an administrator).</li>
+        <li>Start <b>Rit Downloader</b> from the desktop or the Start menu.</li>
+      </ol>
+      <p class="note">Portable version: unzip the folder anywhere, including a USB stick, and run <code>RitDownloader.exe</code>.</p>
+    </div>
+
+    <div class="card">
+      <h2>Mac</h2>
+      <div class="sub">macOS 11 (Big Sur) or newer</div>
+      <div class="files">
+        <a class="file" href="Mac/RitDownloader-macOS-AppleSilicon.dmg">Apple Silicon: M1, M2, M3, M4 <span>{{SIZE_MAC_ARM}}</span></a>
+        <a class="file" href="Mac/RitDownloader-macOS-Intel.dmg">Intel processor <span>{{SIZE_MAC_INTEL}}</span></a>
+      </div>
+      <ol>
+        <li>Not sure which Mac you have? Apple menu ▸ <b>About This Mac</b>. If it says "Chip: Apple M…", choose Apple Silicon. If it says "Processor: Intel", choose Intel.</li>
+        <li>Open the <b>.dmg</b> and drag <b>Rit Downloader</b> onto <b>Applications</b>.</li>
+        <li>Open it from Applications. If macOS blocks it: on macOS 15 or newer, open <b>System Settings ▸ Privacy &amp; Security</b> and click <b>Open Anyway</b>. On older versions, right-click the app and choose <b>Open</b>. You only need to do this once.</li>
+        <li>Rit Downloader appears in the menu bar at the top of the screen.</li>
+      </ol>
+    </div>
+  </div>
+
+  <details>
+    <summary>Browser extension (optional)</summary>
+    <p>It adds "Download with Rit Downloader" to Chrome and Edge. Unzip <code>Browser-extension.zip</code>. In Chrome go to <code>chrome://extensions</code> (in Edge, <code>edge://extensions</code>), turn on <b>Developer mode</b>, click <b>Load unpacked</b>, and choose the unzipped folder. The app must be running.</p>
+  </details>
+
+  <details>
+    <summary>Check that the files are genuine (SHA-256)</summary>
+    <p><code>SHA256SUMS.txt</code> lists a checksum for every file. On Windows, open PowerShell in this folder and run:</p>
+    <pre>Get-FileHash .\Windows\RitDownloader-Setup-Windows.exe -Algorithm SHA256</pre>
+    <p>On a Mac, open Terminal in this folder and run:</p>
+    <pre>shasum -a 256 Mac/*.dmg</pre>
+    <p>The result must match the value in SHA256SUMS.txt.</p>
+  </details>
+
+  <details>
+    <summary>For IT / installing on many computers</summary>
+    <p>Silent installation for the current user:</p>
+    <pre>RitDownloader-Setup-Windows.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART</pre>
+    <p>For all users of the computer (run as administrator):</p>
+    <pre>RitDownloader-Setup-Windows.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS</pre>
+    <p>Add <code>/DIR="D:\Apps\Rit Downloader"</code> to choose the folder, and <code>/TASKS="desktopicon"</code> to create a desktop shortcut. Silent uninstall: run <code>unins000.exe /VERYSILENT</code> in the installation folder. Settings and download history are kept.</p>
+  </details>
+
+  <details>
+    <summary>Is it safe? Does it need the internet?</summary>
+    <p>Installing needs no internet: everything the app needs (video tools, the download engine and its parts) is included. Downloading videos and software of course uses the internet. The app runs entirely on your computer and does not collect or send personal data.</p>
+  </details>
+
+  <footer>
+    Rit Downloader {{VERSION}} · {{DATE}} · Please download only content you own, that is freely licensed, or that you have permission to download.<br>
+    Updates: <a style="color:var(--a2)" href="{{SITE}}">{{SITE}}</a>
+  </footer>
+</div>
+<script>
+  // Offer the right installer for this computer
+  const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  const auto = document.getElementById("auto"), note = document.getElementById("autoNote");
+  const btn = (href, label) => `<a class="btn" href="${href}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>${label}</a>`;
+  if (/Win/i.test(plat) || /Windows/i.test(ua)) {
+    auto.innerHTML = btn("Windows/RitDownloader-Setup-Windows.exe", "Install for Windows") + '<a class="btn ghost" href="Windows/RitDownloader-Portable-Windows.zip">Portable version</a>';
+    note.textContent = "This computer runs Windows.";
+  } else if (/Mac/i.test(plat) || /Macintosh/i.test(ua)) {
+    let file = "Mac/RitDownloader-macOS-AppleSilicon.dmg", label = "Install for Mac (Apple Silicon)";
+    try {
+      const gl = document.createElement("canvas").getContext("webgl"), ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "";
+      if (/Intel|AMD|Radeon/i.test(r) && !/Apple/i.test(r)) { file = "Mac/RitDownloader-macOS-Intel.dmg"; label = "Install for Mac (Intel)"; }
+    } catch (e) {}
+    auto.innerHTML = btn(file, label);
+    note.textContent = "This computer is a Mac. Check below if you are unsure which version you need.";
+  } else {
+    note.textContent = "Choose the installer for your computer below.";
+  }
+</script>
+</body>
+</html>

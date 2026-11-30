@@ -23,7 +23,7 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 ; Installs for the current user without admin rights; offers "all users" when run as admin.
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0

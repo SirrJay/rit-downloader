@@ -69,6 +69,13 @@ Optional: take a screenshot of the app, save it as `docs/screenshot.png`, and it
 Change the code, push it, then tag the next version (`git tag v1.0.1 && git push origin v1.0.1`). Users see an "update available" banner.
 The download engine (yt-dlp) updates separately. Users click **Settings > Update** inside the app, with no reinstall.
 
+## Offline installer kit (installing without GitHub)
+Every release also includes **RitDownloader-<version>-Offline-Installers.zip**: one file with the Windows installer, the portable Windows version, both Mac disk images, the browser extension, a "Start here.html" guide and SHA256SUMS.txt. Copy it to a USB stick, a shared drive or your own website. Installing needs no internet.
+To build it yourself from a published release:
+```
+python packaging/make_offline_kit.py --release v1.6.1 --out "F:/Rit Downloader Installers"
+```
+
 ## 4. Remove the security warnings (optional, paid)
 
 Without code signing, the apps work, but first-time users see a warning.
