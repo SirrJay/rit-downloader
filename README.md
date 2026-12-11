@@ -11,13 +11,17 @@ Public videos never need a sign-in, so keep **Settings > Sign-in** set to **Off*
 
 ## Built-in player
 Open the **Player** tab to watch and listen to everything you have downloaded, and to stream videos from your searches without downloading them.
-- **Every format plays.** Files the browser can't play directly (HEVC/H.265, MKV, AVI, WMV, FLV, MPEG, AC3, DTS, WMA…) are converted on the fly while they play. Seeking still works.
+- **Every format plays.** Files the browser can't play directly (HEVC/H.265, MKV, AVI, WMV, FLV, MPEG, AC3, DTS, WMA…) are converted on the fly while they play, on the graphics card when there is one (NVIDIA, Intel, AMD or Apple). Seeking still works.
 - **Play search results without downloading.** In Browse, hover a video and press ▶ to watch it, or 🎧 to listen to the sound only (uses less data). Use **▶ Play all** or **🎧 Listen to all** for everything shown. Streaming quality is in Settings > App, and **Download this** in the player downloads what you're watching.
+- **Smooth online streaming.** Online videos are fetched in pieces at full speed, about 20 times faster than before, so they no longer lag or stop. The next online item in Up next is prepared in the background, so it starts at once.
+- **Repairs itself.** If playback stalls, a connection drops or an online link expires, the player reconnects and carries on from the same moment.
+- **While streaming:** choose the quality (360p to 1080p) in the player, or switch to **Listen only** to save data and back to video, without losing your place. A small label shows how the item is playing (original file, converted, graphics card, streaming quality).
+- **A-B repeat** loops a section, such as a verse, a song or a key point of a sermon. **📷 Snapshot** saves the current picture as an image.
 - **All media** lists your audio and video. Search it, filter by channel or type, then click a file or **Play all**. **Up next** is your play queue; use ＋ to add an item to play next.
 - It **continues where you stopped** in every file, and shows how much of each you have played.
-- **Speed** from 0.75× to 2×, **sleep timer** (15–60 minutes, or at the end of an item), **shuffle**, **repeat** (all or one), **full screen** and **picture-in-picture** for video.
+- **Speed** from 0.5× to 2×, **sleep timer** (15–60 minutes, or at the end of an item), **shuffle**, **repeat** (all or one), **full screen** and **picture-in-picture** for video.
 - A **mini-player** at the bottom keeps playing while you search, download or browse your library.
-- **Keys:** Space play/pause, ← → 10 seconds, Shift+← → previous/next, M mute, F full screen. Keyboard media keys work too.
+- **Keys:** Space play/pause, ← → 10 seconds, Shift+← → previous/next, 0–9 jump to 0–90%, < > speed, S snapshot, M mute, F full screen. Keyboard media keys work too.
 - **Play** buttons appear in Downloads, in Library (per channel, and in each channel's Files window) and on downloaded videos in Browse.
 
 ## Software and any file

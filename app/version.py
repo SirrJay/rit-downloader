@@ -1,4 +1,4 @@
-﻿VERSION = "1.6.1"
+VERSION = "1.7.0"
 
 # GitHub repository that hosts releases. The app checks it for new versions
 # and shows an "Update available" banner.

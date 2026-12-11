@@ -66,10 +66,36 @@ def open_window(extra=""):
     webbrowser.open(url)
 
 
-if __name__ == "__main__" and "--no-browser" not in sys.argv and "--wait-port" not in sys.argv \
-        and already_running():
-    open_window()
-    sys.exit(0)
+def claim_port():
+    """Single instance: only one copy of the app may own the port. (Windows lets two programs share a port
+    unless it is claimed exclusively; two copies then split requests and both run the download list.)"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind((HOST, PORT))
+    except OSError:
+        s.close()
+        raise
+    s.listen(1024)
+    return s
+
+
+LISTEN = None
+if __name__ == "__main__":
+    for _i in range(60 if "--wait-port" in sys.argv else 1):   # after a restart, wait for the old copy to exit
+        try:
+            LISTEN = claim_port()
+            break
+        except OSError:
+            time.sleep(0.25)
+    if LISTEN is None:
+        if "--no-browser" not in sys.argv and already_running():
+            open_window()          # already running: just show it
+        sys.exit(0)
 
 # ---- import the engine (with a safety net for a broken yt-dlp update) -------------------
 paths.setup_pylib()
@@ -393,6 +419,7 @@ def media():
 
 # ---- player: play every format, and stream online videos without downloading -------------
 import streamer  # noqa: E402
+streamer.settings_get = lambda: E.settings.get()
 from flask import Response, stream_with_context  # noqa: E402
 
 
@@ -401,7 +428,8 @@ def play_info():
     path = request.args.get("path", "")
     if not E.is_known_path(path) or not os.path.isfile(path):
         abort(404)
-    return jsonify(streamer.plan_local(path))
+    p = streamer.plan_local(path)
+    return jsonify({k: v for k, v in p.items() if k not in ("v", "a")})
 
 
 @app.get("/api/play/stream")
@@ -416,17 +444,41 @@ def play_stream():
     return Response(stream_with_context(streamer.run_pipe(cmd)), mimetype=mime, headers={"Cache-Control": "no-store"})
 
 
-@app.post("/api/stream/open")
-def stream_open():
-    d = request.get_json() or {}
+def _open_stream(d):
     s = E.settings.get()
     opts = E.ydl_opts_from_args(E.base_args(s) + ["--no-playlist"])
     opts["logger"] = E._QuietLogger()
+    q = int(d.get("quality") or s.get("stream_quality") or 720)
+    return streamer.open_remote(d.get("url"), opts, q, bool(d.get("audio")), fresh=bool(d.get("fresh")))
+
+
+@app.post("/api/stream/open")
+def stream_open():
+    d = request.get_json() or {}
+    if not d.get("url"):
+        return jsonify(error="No link."), 400
     try:
-        sess = streamer.open_remote(d.get("url"), opts, int(s.get("stream_quality") or 720), bool(d.get("audio")))
+        sess = _open_stream(d)
     except Exception as ex:
         return jsonify(error=E.clean_error(ex)), 400
-    return jsonify({k: sess.get(k) for k in ("id", "kind", "type", "duration", "title", "thumb", "channel", "vid", "height")})
+    return jsonify({k: sess.get(k) for k in ("id", "kind", "type", "duration", "title", "thumb", "channel", "vid",
+                                             "height", "heights", "quality")})
+
+
+@app.post("/api/stream/preload")
+def stream_preload():
+    """Look up the next online item in the background, so it starts at once when its turn comes."""
+    d = request.get_json() or {}
+    if d.get("url"):
+        threading.Thread(target=lambda: _safe(_open_stream, d), daemon=True).start()
+    return jsonify(ok=True)
+
+
+def _safe(fn, *a):
+    try:
+        fn(*a)
+    except Exception:
+        pass
 
 
 @app.get("/api/stream/<sid>")
@@ -435,26 +487,26 @@ def stream_play(sid):
     if not sess:
         abort(404)
     if sess["kind"] == "proxy":
-        import requests as rq
-        h = dict(sess.get("headers") or {})
-        if request.headers.get("Range"):
-            h["Range"] = request.headers["Range"]
-        up = rq.get(sess["src"], headers=h, stream=True, timeout=30)
-        out = {"Accept-Ranges": "bytes", "Cache-Control": "no-store",
-               "Content-Type": up.headers.get("Content-Type") or sess.get("mime") or "application/octet-stream"}
-        for k in ("Content-Length", "Content-Range"):
-            if up.headers.get(k):
-                out[k] = up.headers[k]
+        try:
+            feed, status, hdrs = streamer.open_feed(sess["src"], sess.get("headers"), request.headers.get("Range"))
+        except Exception:
+            abort(502)
+        hdrs.setdefault("Content-Type", sess.get("mime") or "application/octet-stream")
 
         def gen():
             try:
-                for chunk in up.iter_content(64 * 1024):
-                    yield chunk
+                yield from feed
             finally:
-                up.close()
-        return Response(stream_with_context(gen()), status=up.status_code, headers=out)
+                feed.close()
+        return Response(stream_with_context(gen()), status=status, headers=hdrs)
     cmd = streamer.remote_cmd(sess, float(request.args.get("t") or 0))
     return Response(stream_with_context(streamer.run_pipe(cmd)), mimetype="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/player/stop")
+def player_stop():
+    streamer.stop_all()
+    return jsonify(ok=True)
 
 
 @app.get("/api/player/items")
@@ -576,17 +628,12 @@ def run_tray():
 
 def main():
     from waitress import serve
-    if "--wait-port" in sys.argv:
-        for _ in range(40):
-            if not already_running():
-                break
-            time.sleep(0.25)
     if "--no-browser" not in sys.argv:
         threading.Timer(1.0, open_window).start()
     if "--no-tray" in sys.argv:
-        serve(app, host=HOST, port=PORT, threads=12, ident="rit")
+        serve(app, sockets=[LISTEN], threads=32, ident="rit", channel_timeout=300)
         return
-    t = threading.Thread(target=lambda: serve(app, host=HOST, port=PORT, threads=12, ident="rit"), daemon=True)
+    t = threading.Thread(target=lambda: serve(app, sockets=[LISTEN], threads=32, ident="rit", channel_timeout=300), daemon=True)
     t.start()
     if not run_tray():
         t.join()

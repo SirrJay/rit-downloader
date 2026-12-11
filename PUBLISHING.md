@@ -73,7 +73,7 @@ The download engine (yt-dlp) updates separately. Users click **Settings > Update
 Every release also includes **RitDownloader-<version>-Offline-Installers.zip**: one file with the Windows installer, the portable Windows version, both Mac disk images, the browser extension, a "Start here.html" guide and SHA256SUMS.txt. Copy it to a USB stick, a shared drive or your own website. Installing needs no internet.
 To build it yourself from a published release:
 ```
-python packaging/make_offline_kit.py --release v1.6.1 --out "F:/Rit Downloader Installers"
+python packaging/make_offline_kit.py --release v1.7.0 --out "F:/Rit Downloader Installers"
 ```
 
 ## 4. Remove the security warnings (optional, paid)

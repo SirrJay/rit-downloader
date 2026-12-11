@@ -10,7 +10,8 @@ const Player = (() => {
     items: [], byKey: new Map(), remote: LS("remote", {}), queue: LS("queue", []), index: LS("index", -1),
     speed: LS("speed", 1), volume: LS("volume", 1), muted: false, shuffle: LS("shuffle", false), repeat: LS("repeat", "off"),
     pos: LS("pos", {}), dur: LS("dur", {}), done: LS("done", {}), sleepAt: null, sleepEnd: false, side: "queue", loaded: false,
-    mode: "direct", base: 0, src: null, token: 0, retried: false, lastKey: null,
+    mode: "direct", base: 0, src: null, token: 0, lastKey: null, quality: LS("quality", 0), info: null,
+    fixes: 0, fixedAt: 0, abA: null, abB: null, prog: { t: -1, at: 0 }, preloaded: null,
   };
   const v = () => $("#plVideo");
   const cur = () => P.queue[P.index];
@@ -49,10 +50,10 @@ const Player = (() => {
     save(); open(true);
     if (!opts.background) showView("player");
   }
-  async function open(autoplay) {
+  async function open(autoplay, startAt = null, fresh = false) {
     const key = cur(), el = v(), token = ++P.token;
-    if (P.lastKey !== key) P.retried = false;
-    P.lastKey = key;
+    if (P.lastKey !== key) { P.fixes = 0; P.preloaded = null; P.abA = P.abB = null; renderAB(); }
+    P.lastKey = key; P.info = null; P.prog = { t: -1, at: Date.now() };
     if (!key) { el.removeAttribute("src"); el.load(); renderNow(); return; }
     const it = item(key);
     setLoading(true);
@@ -61,13 +62,14 @@ const Player = (() => {
     let srcFor;
     try {
       if (isRemote(key)) {
-        const s = await api("stream/open", { url: it.url, audio: !!it.audioOnly });
+        const s = await api("stream/open", { url: it.url, audio: !!it.audioOnly, quality: P.quality || undefined, fresh });
         if (token !== P.token) return;
         Object.assign(it, { type: s.type, duration: s.duration || it.duration, title: it.title || s.title,
           thumb: it.thumb || s.thumb, channel: it.channel || s.channel, vid: it.vid || s.vid });
         P.remote[key] = it; SS("remote", P.remote);
         if (s.duration) { P.dur[key] = s.duration; SS("dur", P.dur); }
         P.mode = s.kind === "proxy" ? "direct" : "pipe";
+        P.info = { remote: true, height: s.height, heights: s.heights || [], audio: s.type === "audio" };
         srcFor = (tt) => `/api/stream/${s.id}` + (P.mode === "pipe" ? `?t=${tt.toFixed(1)}` : "");
       } else {
         const info = await api("play/info?path=" + encodeURIComponent(key));
@@ -75,6 +77,7 @@ const Player = (() => {
         Object.assign(it, { type: info.type, duration: info.duration || it.duration });
         if (info.duration) { P.dur[key] = info.duration; SS("dur", P.dur); }
         P.mode = info.mode === "direct" ? "direct" : "pipe";
+        P.info = { mode: info.mode, encoder: info.encoder, height: info.height, vcodec: info.vcodec };
         const base = "/api/play/stream?path=" + encodeURIComponent(key);
         srcFor = (tt) => base + (P.mode === "pipe" ? `&t=${tt.toFixed(1)}` : "");
       }
@@ -86,8 +89,9 @@ const Player = (() => {
     }
     P.src = srcFor;
     const d = it.duration || P.dur[key] || 0;
-    const resume = P.pos[key] || 0;
-    const canResume = resume > Math.min(5, (d || 100) / 10) && (!d || resume < d - Math.min(10, d * 0.05));
+    const exact = startAt != null && startAt > 0;
+    const resume = exact ? startAt : (P.pos[key] || 0);
+    const canResume = exact || (resume > Math.min(5, (d || 100) / 10) && (!d || resume < d - Math.min(10, d * 0.05)));
     P.base = P.mode === "pipe" && canResume ? resume : 0;
     el.src = srcFor(P.base);
     el.playbackRate = P.speed; el.volume = P.volume; el.muted = P.muted;
@@ -95,7 +99,7 @@ const Player = (() => {
       if (token !== P.token) return;
       el.onloadedmetadata = null;
       if (P.mode === "direct" && canResume) el.currentTime = resume;
-      if (canResume) toast(t("Continuing where you stopped ({t})", { t: fmtDur(resume) }));
+      if (canResume && !exact) toast(t("Continuing where you stopped ({t})", { t: fmtDur(resume) }));
       if (P.mode === "direct" && el.duration && isFinite(el.duration)) { P.dur[key] = el.duration; SS("dur", P.dur); }
       else if (d) { P.dur[key] = d; SS("dur", P.dur); }
       el.playbackRate = P.speed;
@@ -103,7 +107,85 @@ const Player = (() => {
     };
     if (autoplay) el.play().catch(() => {});
     $("#plStage").classList.toggle("is-video", it.type === "video");
-    renderNow(); renderList(); mediaSession(it);
+    renderNow(); renderList(); mediaSession(it); renderBadge();
+  }
+  // ------------------------------------------------------------------ smooth playback: stall watchdog + self-repair
+  function repair(reason) {
+    const key = cur(); if (!key || !P.src) return;
+    if (Date.now() - P.fixedAt > 60000) P.fixes = 0;      // played fine for a minute: start counting again
+    P.fixes++; P.fixedAt = Date.now();
+    const at = now();
+    if (P.fixes > 4) {
+      setLoading(false);
+      toast(t("This file could not be played. It may have been moved or deleted."), "bad");
+      if (P.queue.length > 1) setTimeout(() => next(false), 1500);
+      return;
+    }
+    if (P.fixes > 1) toast(t("Playback stalled - reconnecting..."));
+    // online links expire, and a stuck converter is best restarted: reopen at the same moment
+    open(true, at, isRemote(key) && (reason === "error" || P.fixes > 2));
+  }
+  setInterval(() => {
+    const el = v(); if (!cur() || !P.src) return;
+    if (el.paused || el.ended) { P.prog = { t: now(), at: Date.now() }; return; }
+    const c = now();
+    if (Math.abs(c - P.prog.t) > 0.25) { P.prog = { t: c, at: Date.now() }; return; }
+    if (Date.now() - P.prog.at > 20000) { P.prog = { t: c, at: Date.now() }; repair("stall"); }
+  }, 1000);
+  function preloadNext() {
+    const k = P.queue[P.index + 1];
+    if (!k || !isRemote(k) || P.preloaded === k) return;
+    P.preloaded = k;
+    const it = item(k);
+    api("stream/preload", { url: it.url, audio: !!it.audioOnly, quality: P.quality || undefined }).catch(() => {});
+  }
+  function renderBadge() {
+    const b = $("#plBadge"), it = cur() ? item(cur()) : null, i = P.info;
+    const qs = $("#plQuality"), lo = $("#plListen"), shot = $("#plShot");
+    const remoteVideo = !!(it && it.remote && !it.audioOnly);
+    qs.classList.toggle("hidden", !remoteVideo);
+    lo.classList.toggle("hidden", !(it && it.remote));
+    if (it && it.remote) lo.textContent = it.audioOnly ? t("Watch video") : t("Listen only (saves data)");
+    shot.classList.toggle("hidden", !(it && it.type === "video"));
+    if (remoteVideo) qs.value = String(P.quality || 0);
+    if (!it || !i) { b.textContent = ""; b.className = "pl-badge hidden"; return; }
+    let txt;
+    if (i.remote) txt = t("Streaming online") + (i.height && !i.audio ? ` · ${i.height}p` : "");
+    else if (i.mode === "direct") txt = t("Original file");
+    else if (i.mode === "remux") txt = t("Converted on the fly") + " · " + t("no quality loss");
+    else txt = t("Converted on the fly") + (i.encoder && i.encoder !== "libx264" ? " · " + t("graphics card") : "");
+    b.textContent = txt; b.className = "pl-badge";
+  }
+  function snapshot() {
+    const el = v(); if (!el.videoWidth) return;
+    const c = document.createElement("canvas"); c.width = el.videoWidth; c.height = el.videoHeight;
+    c.getContext("2d").drawImage(el, 0, 0);
+    c.toBlob((blob) => {
+      if (!blob) return;
+      const it = item(cur()), a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${(it.title || "snapshot").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80)} ${fmtDur(now()).replace(/:/g, "-")}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(t("Picture saved to your Downloads folder."), "ok");
+    }, "image/png");
+  }
+  function abRepeat() {
+    if (!cur()) return;
+    if (P.abA == null) { P.abA = now(); toast(t("Section start set ({t}). Press A-B again at the end.", { t: fmtDur(P.abA) })); }
+    else if (P.abB == null) {
+      if (now() <= P.abA + 1) { P.abA = now(); return; }
+      P.abB = now(); toast(t("Repeating {a} - {b}", { a: fmtDur(P.abA), b: fmtDur(P.abB) }), "ok"); seekTo(P.abA);
+    } else { P.abA = P.abB = null; toast(t("Section repeat off")); }
+    renderAB();
+  }
+  function renderAB() { const b = $("#plAB"); if (b) { b.classList.toggle("on", P.abA != null); b.textContent = P.abA == null ? "A-B" : P.abB == null ? "A-…" : `${fmtDur(P.abA)}-${fmtDur(P.abB)}`; } }
+  function switchListen() {
+    const key = cur(), it = key ? item(key) : null; if (!it || !it.remote) return;
+    const at = now();
+    const [nk] = addRemote([it], !it.audioOnly); SS("remote", P.remote);
+    P.pos[nk] = at; P.queue[P.index] = nk; save();
+    open(true, at);
   }
   function seekTo(target) {
     const el = v(); if (!cur() || !P.src) return;
@@ -131,7 +213,11 @@ const Player = (() => {
     if (P.index > 0) { P.index--; save(); open(true); }
   }
   const seekBy = (s) => seekTo(now() + s);
-  function stop() { const el = v(); el.pause(); el.removeAttribute("src"); el.load(); P.index = -1; P.token++; P.src = null; save(); setLoading(false); renderNow(); }
+  function stop() {
+    const el = v(); el.pause(); el.removeAttribute("src"); el.load(); P.index = -1; P.token++; P.src = null; P.info = null;
+    save(); setLoading(false); renderNow(); renderBadge();
+    api("player/stop", {}).catch(() => {});      // stop any converter still running
+  }
   function setSpeed(x) { P.speed = +x; v().playbackRate = P.speed; SS("speed", P.speed); renderNow(); }
   function save() { SS("queue", P.queue); SS("index", P.index); }
   function setLoading(on) { $("#plLoading").classList.toggle("hidden", !on); }
@@ -201,6 +287,7 @@ const Player = (() => {
     if ("mediaSession" in navigator && d && navigator.mediaSession.setPositionState) {
       try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: el.playbackRate, position: Math.min(c, d) }); } catch { /* ignore */ }
     }
+    if (P.abB != null && c >= P.abB && !el.paused) seekTo(P.abA);
     if (P.sleepAt && Date.now() >= P.sleepAt) { el.pause(); P.sleepAt = null; $("#plSleep").value = "0"; toast(t("Sleep timer: playback stopped."), "ok"); }
     updateSleepLabel();
   }
@@ -267,22 +354,21 @@ const Player = (() => {
   function bind() {
     const el = v();
     el.addEventListener("timeupdate", tick);
-    el.addEventListener("playing", () => setLoading(false));
+    el.addEventListener("playing", () => { setLoading(false); preloadNext(); });
     el.addEventListener("waiting", () => setLoading(true));
     el.addEventListener("canplay", () => setLoading(false));
     el.addEventListener("play", () => { renderNow(); renderList(); });
     el.addEventListener("pause", () => { renderNow(); renderList(); tick(); });
     el.addEventListener("ended", () => {
+      // a converted / online stream that ends early lost its connection: carry on instead of skipping ahead
+      const d = total(); if (cur() && d && now() < d - 8 && (P.mode === "pipe" || isRemote(cur()))) { repair("ended"); return; }
       const key = cur(); if (key) { P.done[key] = true; P.pos[key] = 0; SS("done", P.done); SS("pos", P.pos); }
       if (P.sleepEnd) { P.sleepEnd = false; $("#plSleep").value = "0"; renderNow(); toast(t("Sleep timer: playback stopped."), "ok"); return; }
       next(false);
     });
     el.addEventListener("error", () => {
       const key = cur(); if (!key || !el.getAttribute("src")) return;
-      setLoading(false);
-      if (!P.retried) { P.retried = true; P.pos[key] = now(); open(true); return; }   // e.g. an expired online stream: try once more
-      toast(t("This file could not be played. It may have been moved or deleted."), "bad");
-      setTimeout(() => next(false), 1500);
+      repair("error");      // expired online link, dropped connection, stopped converter: pick up where it stopped
     });
     el.addEventListener("dblclick", fullscreen);
     el.addEventListener("click", toggle);
@@ -305,6 +391,13 @@ const Player = (() => {
     $("#plMute").addEventListener("click", () => { P.muted = !P.muted; el.muted = P.muted; renderNow(); });
     $("#plFull").addEventListener("click", fullscreen);
     $("#plPip").addEventListener("click", () => { if (document.pictureInPictureElement) document.exitPictureInPicture(); else el.requestPictureInPicture().catch(() => {}); });
+    $("#plQuality").addEventListener("change", (e) => {
+      P.quality = +e.target.value; SS("quality", P.quality);
+      if (cur() && isRemote(cur())) open(!v().paused, now());
+    });
+    $("#plListen").addEventListener("click", switchListen);
+    $("#plShot").addEventListener("click", snapshot);
+    $("#plAB").addEventListener("click", abRepeat);
     $("#plDownload").addEventListener("click", async () => {
       const it = item(cur()); if (!it || !it.remote) return;
       const r = await api("download", { items: [{ url: it.url, title: it.title, thumb: it.thumb, channel: it.channel, vid: it.vid, duration: it.duration }],
@@ -345,8 +438,11 @@ const Player = (() => {
       else if ((k === "f" || k === "F") && onPlayer) fullscreen();
       else if (k === "n" || k === "N") next(true);
       else if (k === "p" || k === "P") prev();
+      else if (k === "s" || k === "S") snapshot();
+      else if (k === ">" || k === "<") { const sp = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]; const i = sp.indexOf(P.speed); setSpeed(sp[Math.max(0, Math.min(sp.length - 1, (i < 0 ? 2 : i) + (k === ">" ? 1 : -1)))]); toast(P.speed + "×"); }
+      else if (/^[0-9]$/.test(k) && total()) { e.preventDefault(); seekTo(total() * (+k) / 10); }
     });
-    document.addEventListener("langchange", () => { fillChannels(); renderList(); renderNow(); });
+    document.addEventListener("langchange", () => { fillChannels(); renderList(); renderNow(); renderBadge(); });
   }
   function fullscreen() {
     const st = $("#plScreen");

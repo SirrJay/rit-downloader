@@ -152,6 +152,7 @@ DEFAULTS = {
     "file_connections": 4,
     "watch_clipboard": False,
     "stream_quality": 720,
+    "player_hwaccel": True,
     "search_limit": 50,
     "theme": "dark",
     "language": "",

@@ -276,7 +276,7 @@
         </div>
         <div class="pl-right">
           <select id="plSpeed" title="Playback speed">
-            <option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option>
+            <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option>
             <option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
           </select>
           <button class="btn ghost icon" id="plMute" title="Mute (M)"><svg class="ico" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></button>
@@ -293,8 +293,16 @@
           </select>
         </label>
         <span class="muted small" id="plSleepLeft" data-no-i18n></span>
+        <select id="plQuality" class="hidden" title="Streaming quality">
+          <option value="0">Quality: as in Settings</option><option value="1080" data-no-i18n>1080p</option><option value="720" data-no-i18n>720p</option>
+          <option value="480">480p</option><option value="360">360p (uses least data)</option>
+        </select>
+        <button class="btn sm hidden" id="plListen" data-no-i18n></button>
+        <button class="btn sm ghost" id="plAB" title="Repeat a section: press once at the start, again at the end, a third time to stop" data-no-i18n>A-B</button>
+        <button class="btn sm ghost hidden" id="plShot" title="Save this picture (S)">📷 Snapshot</button>
+        <span id="plBadge" class="pl-badge hidden" data-no-i18n></span>
         <button class="btn sm primary hidden" id="plDownload" title="Download what you are watching or listening to">Download this</button>
-        <span class="muted small pl-keys">Keys: Space play/pause · ← → 10 s · Shift+← → previous/next · M mute · F full screen</span>
+        <span class="muted small pl-keys">Keys: Space play/pause · ← → 10 s · Shift+← → previous/next · 0-9 jump · &lt; &gt; speed · S snapshot · M mute · F full screen</span>
       </div>
     </div>
 
@@ -463,6 +471,7 @@
           <option value="360">360p (uses least data)</option><option value="480">480p</option><option value="720">720p (recommended)</option><option value="1080">1080p</option>
         </select>
       </label>
+      <label class="toggle"><input type="checkbox" data-set="player_hwaccel"><span></span> Use the graphics card when the player converts videos (smoother, less heat)</label>
       <label class="toggle"><input type="checkbox" data-set="watch_clipboard"><span></span> Offer to download links I copy (videos, software, files)</label>
       <label class="toggle"><input type="checkbox" data-set="notify_done"><span></span> Show a notification when downloads finish</label>
       <label class="field">Theme
