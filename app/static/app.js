@@ -75,13 +75,15 @@ function applySettings() {
   if (S.lastMode !== s.mode) { S.lastMode = s.mode; updateMarks(); }
 }
 
-let saveT;
+let saveT, savePending = {};
 async function saveSetting(changes, quiet) {
   Object.assign(S.settings, changes);
+  Object.assign(savePending, changes);          // several quick changes are saved together
   applySettings();
   clearTimeout(saveT);
   saveT = setTimeout(async () => {
-    try { S.settings = await api("settings", changes); if (!quiet) toast(t("Saved"), "ok"); } catch (e) { toast(t("Couldn't save settings:") + " " + e.message, "bad"); }
+    const all = savePending; savePending = {};
+    try { const saved = await api("settings", all); S.settings = Object.assign(saved, savePending); if (!quiet) toast(t("Saved"), "ok"); } catch (e) { toast(t("Couldn't save settings:") + " " + e.message, "bad"); }
   }, 150);
 }
 
@@ -150,16 +152,17 @@ const PLACEHOLDER = {
   playlists: "Search playlists, e.g. a sermon series",
   url: "Paste a link to a channel, playlist or video from YouTube, Facebook, TikTok...",
   software: "Paste a software download link or a program's download page (any website)",
+  links: "Paste your links here, one per line or mixed with other text",
 };
 /* Each Browse tab (Videos, Channels, Playlists, Paste a link, Software & files) keeps its OWN search text,
    results, filters, Back history and scroll position. A search keeps loading into its own tab even while you
    look at another tab. */
 const TAB_FIELDS = ["req", "entries", "byId", "sel", "shown", "browseId", "since", "loading", "title", "group", "history",
-  "lastIdx", "renderedCount", "channel"];
+  "lastIdx", "renderedCount", "channel", "links"];
 S.tabs = {};
 function freshTab() {
   return { req: null, entries: [], byId: new Map(), sel: new Set(), shown: [], browseId: null, since: 0, loading: false,
-    title: "", group: "", history: [], lastIdx: null, renderedCount: 0, channel: null,
+    title: "", group: "", history: [], lastIdx: null, renderedCount: 0, channel: null, links: null,
     q: "", filter: "", dur: "", sort: "", hide: false, status: "", loadingText: "", scroll: 0 };
 }
 function stashTab(k) {
@@ -185,7 +188,7 @@ function restoreTab(k) {
   $("#loadingText").textContent = o.loadingText || t("Loading...");
   S.renderedCount = 0; S.shown = [];
   if (has) render(true); else $("#results").innerHTML = "";
-  renderChanBar(); updateSelInfo();
+  renderChanBar(); updateSelInfo(); Links.report();
   requestAnimationFrame(() => { $("main").scrollTop = o.scroll || 0; });
 }
 function setKind(k, focus = true) {
@@ -195,13 +198,15 @@ function setKind(k, focus = true) {
   $("#q").placeholder = t(PLACEHOLDER[k]);
   $("#urlOpts").classList.toggle("hidden", k !== "url");
   $("#softPicks").classList.toggle("hidden", k !== "software");
+  $("#linksPanel").classList.toggle("hidden", k !== "links");
+  $("#searchRow").classList.toggle("hidden", k === "links");
   $("#platform").disabled = k !== "search";
   if (k !== "search") $("#platform").value = "youtube";
   $("#limit").disabled = k === "url" || k === "software";
   $("#platform").classList.toggle("hidden", k === "url" || k === "software");
   $("#limit").classList.toggle("hidden", k === "url" || k === "software");
   $("#go").textContent = k === "url" || k === "software" ? t("Load") : t("Search");
-  if (focus) $("#q").focus();
+  if (focus) $(k === "links" ? "#linksText" : "#q").focus();
 }
 $("#kindSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setKind(b.dataset.kind); });
 $("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") doSearch(); });
@@ -230,7 +235,7 @@ function doSearch() {
 
 function snapshotCurrent() {
   if (!S.req) return null;
-  return { req: S.req, entries: S.entries.slice(), title: S.title, group: S.group, channel: S.channel, scroll: $("main").scrollTop };
+  return { req: S.req, entries: S.entries.slice(), title: S.title, group: S.group, channel: S.channel, links: S.links, scroll: $("main").scrollTop };
 }
 
 async function startBrowse(req, pushHistory) {
@@ -240,8 +245,10 @@ async function startBrowse(req, pushHistory) {
   }
   if (S.browseId && S.loading) api(`browse/${S.browseId}/stop`, {}).catch(() => {});
   S.req = req; S.entries = []; S.byId = new Map(); S.sel = new Set(); S.since = 0; S.lastIdx = null; S.channel = null; S.browseId = null;
+  S.links = null; Links.report();
   renderChanBar();
-  S.title = req.kind === "search" ? t('Results for "{q}"', { q: req.query }) : t("Loading..."); S.group = req.kind === "search" ? req.query : "";
+  $("#hideHave").checked = false;
+  S.title = req.kind === "links" ? t("Your links") : req.kind === "search" ? t('Results for "{q}"', { q: req.query }) : t("Loading..."); S.group = req.kind === "search" ? req.query : "";
   $("#filter").value = ""; $("#durFilter").value = ""; $("#sort").value = "";
   $("#hero").classList.add("hidden");
   $("#resultsHead").classList.remove("hidden");
@@ -284,7 +291,13 @@ async function pollBrowse(id, key = S.kind) {
     b.since = snap.total;
     if (active) render(false);
   }
-  if (snap.title && b.req.kind !== "search") {
+  if (snap.links) {
+    const before = b.links && b.links.auto ? b.links.auto.added : 0;
+    b.links = { rows: snap.links, auto: snap.auto };
+    if (active) Links.report();
+    if (snap.auto && snap.auto.added > before) pollJobs();
+  }
+  if (snap.title && b.req.kind !== "search" && b.req.kind !== "links") {
     b.title = snap.title.replace(/ - (Videos|Live|Shorts|Home)$/i, "");
     b.group = b.req.kind === "url" ? b.title : b.group;
   }
@@ -300,7 +313,9 @@ async function pollBrowse(id, key = S.kind) {
       $("#rStatus").textContent = status;
       if (!n && !snap.error) $("#results").innerHTML = `<div class="hero small"><h2>${esc(t("Nothing found"))}</h2><p class="muted">${t("Try different words, or choose <em>Channels &amp; people</em> to find the person's channel.")}</p></div>`;
     } else b.status = status;
-    if (snap.error) toast(snap.error, "bad");
+    if (snap.error) toast(t(snap.error), "bad");
+    if (snap.auto) toast([t("{n} added to downloads", { n: snap.auto.added }), snap.auto.already ? t("{n} already downloaded (skipped)", { n: snap.auto.already }) : "",
+      snap.auto.queued ? t("({n} already in the list)", { n: snap.auto.queued }) : ""].filter(Boolean).join(" · "), snap.auto.added ? "ok" : "");
   } else {
     const status = t("{n} loaded", { n: n.toLocaleString() });
     const more = n ? t("Loading more... {n} so far. Large channels can take a minute.", { n: n.toLocaleString() }) : t("Contacting the site...");
@@ -316,6 +331,7 @@ $("#backBtn").addEventListener("click", () => {
   S.browseId = null; setLoading(false);
   S.req = snap.req; S.entries = snap.entries; S.byId = new Map(snap.entries.map((e) => [e.id, e]));
   S.title = snap.title; S.group = snap.group; S.sel = new Set(); S.channel = snap.channel || null;
+  S.links = snap.links || null; Links.report();
   renderChanBar();
   $("#rTitle").textContent = S.title;
   $("#rStatus").textContent = countText(S.entries.length);
@@ -359,7 +375,8 @@ function computeShown() {
 }
 const isFiltered = () => $("#filter").value.trim() || $("#durFilter").value || $("#sort").value || $("#hideHave").checked;
 const curMode = () => S.settings.mode || "video";
-const hasIt = (e, mode = curMode()) => !!(e.dl && e.dl[mode]);
+// a chosen part of a video is never "already downloaded"; a pasted link may ask for audio or video itself
+const hasIt = (e, mode = e.mode || curMode()) => !e.section && !!(e.dl && e.dl[mode]);
 
 const ICON = {
   video: '<svg class="ico" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><path d="m17 10 5-3v10l-5-3z"/></svg>',
@@ -414,7 +431,7 @@ function card(e, idx) {
   return `<div class="item${sel}${haveCur}" data-id="${esc(e.id)}" data-idx="${idx}">
     <div class="thumb" data-act="toggle">${img}<button class="watch" data-act="watch" title="${esc(t("Play in the built-in player"))}"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></svg></button><span class="tick">${ICON.check}</span>${haveBadge(e)}${e.duration ? `<span class="dur">${fmtDur(e.duration)}</span>` : ""}${live}</div>
     <div class="body"><div class="title" title="${esc(e.title)}">${esc(e.title)}</div>
-      <div class="meta">${chan}${e.views ? `<span>${esc(t("{n} views", { n: fmtNum(e.views) }))}</span>` : ""}${e.date ? `<span>${fmtDate(e.date)}</span>` : ""}</div>
+      <div class="meta">${chan}${e.views ? `<span>${esc(t("{n} views", { n: fmtNum(e.views) }))}</span>` : ""}${e.date ? `<span>${fmtDate(e.date)}</span>` : ""}${e.section ? `<span class="tag">✂ ${esc(e.section)}</span>` : ""}${e.mode ? `<span class="tag">${esc(e.mode === "audio" ? t("Audio") : t("Video"))}</span>` : ""}</div>
       <div class="acts">
         ${dlButton(e, "video")}${dlButton(e, "audio")}
         <button class="btn ghost" data-act="listen" title="${esc(t("Listen (sound only, uses less data)"))}">🎧</button>
@@ -517,9 +534,11 @@ $("#delSel").addEventListener("click", () => {
 $("#clearResults").addEventListener("click", () => {
   if (S.browseId && S.loading) api(`browse/${S.browseId}/stop`, {}).catch(() => {});
   S.browseId = null; setLoading(false);
-  S.req = null; S.entries = []; S.byId = new Map(); S.sel = new Set(); S.shown = []; S.history = []; S.channel = null; S.renderedCount = 0;
+  S.req = null; S.entries = []; S.byId = new Map(); S.sel = new Set(); S.shown = []; S.history = []; S.channel = null; S.renderedCount = 0; S.links = null;
   $("#q").value = ""; S.tabs[S.kind] = freshTab();
   $("#results").innerHTML = ""; $("#resultsHead").classList.add("hidden"); $("#hero").classList.remove("hidden");
+  $("#filter").value = ""; $("#durFilter").value = ""; $("#sort").value = ""; $("#hideHave").checked = false;
+  Links.report(); $("#backBtn").classList.add("hidden"); $("#rStatus").textContent = "";
   renderChanBar(); updateSelInfo();
 });
 function playShown(audio) {
@@ -714,15 +733,16 @@ function barOptions(over = {}) {
 }
 async function enqueue(entries, over = {}, formatId, force = false, section = null, scheduleAt = null) {
   const items = entries.filter((e) => e.kind === "video" || e.kind === "file").map((e) => (e.kind === "file" ?
-    { kind: "file", url: e.url, title: e.title, host: e.host, referrer: S.req && S.req.query } : {
+    { kind: "file", url: e.url, title: e.title, host: e.host, referrer: e.link || (S.req && S.req.query) } : {
     url: e.url, title: e.title, thumb: e.thumb, channel: e.channel, duration: e.duration, format_id: formatId || null,
-    vid: e.vid, site: e.site, channel_id: e.channel_id, section,
+    vid: e.vid, site: e.site, channel_id: e.channel_id, section: section || e.section || undefined,
+    mode: over.mode ? undefined : e.mode, group: e.group,
   }));
   if (!items.length) return;
   try {
-    const r = await api("download", { items, options: barOptions(over), group: S.group || S.title, force: force || !!formatId,
+    const r = await api("download", { items, options: barOptions(over), group: S.kind === "links" ? undefined : S.group || S.title, force: force || !!formatId,
       schedule_at: scheduleAt || undefined });
-    const audio = (over.mode || S.settings.mode) === "audio";
+    const audio = (over.mode || (items.length === 1 && items[0].mode) || S.settings.mode) === "audio";
     const parts = [];
     const onlyFiles = items.every((x) => x.kind === "file");
     if (r.added) parts.push(onlyFiles ? `${t("Added to downloads")} (${r.added})` : t(audio ? "Added {n} audio downloads" : "Added {n} video downloads", { n: r.added }));
@@ -743,15 +763,20 @@ $("#dlShown").addEventListener("click", () => {
   if (list.length > 25 && !confirmInline(t("Download all {n} shown items?", { n: list.length }))) return;
   enqueue(list);
 });
-let confirmArmed = 0;
+let confirmArmed = 0, confirmFor = "";
 function confirmInline(msg) {
   // two-click confirmation (avoids blocking browser dialogs)
-  if (Date.now() - confirmArmed < 4000) { confirmArmed = 0; return true; }
-  confirmArmed = Date.now();
+  if (confirmFor === msg && Date.now() - confirmArmed < 5000) { confirmArmed = 0; return true; }
+  confirmArmed = Date.now(); confirmFor = msg;      // a click on another button starts its own confirmation
   toast(msg + " " + t("Click again to confirm."));
   return false;
 }
 
+$("#copyLinks").addEventListener("click", () => {
+  const picked = S.entries.filter((e) => S.sel.has(e.id)), list = picked.length ? picked : S.shown;
+  if (!list.length) return;
+  navigator.clipboard.writeText(list.map((e) => e.url).join("\n")).then(() => toast(t("{n} links copied", { n: list.length.toLocaleString() }), "ok"));
+});
 $("#exportBtn").addEventListener("click", () => {
   const rows = [[t("Title"), t("Channel"), t("Date"), t("Duration"), t("Views"), "URL"]].concat(
     S.shown.map((e) => [e.title, e.channel, fmtDate(e.date), fmtDur(e.duration), e.views || "", e.url]));
@@ -824,7 +849,7 @@ $("#filesModal").addEventListener("click", (ev) => { if (ev.target.id === "files
 $("#fmtModal").addEventListener("click", (ev) => {
   if (ev.target.id === "fmtModal" || ev.target.closest("[data-close]")) $("#fmtModal").classList.add("hidden");
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#fmtModal").classList.add("hidden"); $("#filesModal").classList.add("hidden"); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#schedModal").classList.add("hidden"); $("#fmtModal").classList.add("hidden"); $("#filesModal").classList.add("hidden"); } });
 
 /* ---------------------------------------------------------------- downloads view */
 const STATUS_LABEL = { scheduled: "Scheduled", queued: "Waiting", running: "Downloading", done: "Done", skipped: "Skipped", error: "Failed", canceled: "Canceled", paused: "Paused" };
@@ -875,18 +900,19 @@ function offerClip(c) {
   $$(".toast.action").forEach((x) => x.remove());
   const el = document.createElement("div");
   el.className = "toast action";
-  const isFile = c.kind === "file";
-  el.innerHTML = `<b>${esc(t("Link copied. Download it?"))}</b><div class="u">${esc(c.url)}</div><div class="row">
-    ${isFile ? `<button class="btn sm primary" data-c="file">${esc(t("Download file"))}</button>` :
+  const isFile = c.kind === "file", many = c.kind === "many";
+  el.innerHTML = `<b>${esc(many ? t("You copied {n} links. Download them?", { n: c.count }) : t("Link copied. Download it?"))}</b><div class="u">${esc(many ? c.text.slice(0, 160) : c.url)}</div><div class="row">
+    ${many ? "" : isFile ? `<button class="btn sm primary" data-c="file">${esc(t("Download file"))}</button>` :
       `<button class="btn sm primary" data-c="audio">${esc(t("Audio"))}</button><button class="btn sm primary" data-c="video">${esc(t("Video"))}</button>`}
-    <button class="btn sm" data-c="open">${esc(t("Open in Browse"))}</button><button class="btn sm ghost" data-c="no">${esc(t("Close"))}</button></div>`;
+    <button class="btn sm${many ? " primary" : ""}" data-c="open">${esc(t("Open in Browse"))}</button><button class="btn sm ghost" data-c="no">${esc(t("Close"))}</button></div>`;
   $("#toasts").appendChild(el);
   const close = () => { el.remove(); api("clip/dismiss", {}).catch(() => {}); };
-  setTimeout(() => el.isConnected && el.remove(), 20000);
+  setTimeout(() => el.isConnected && close(), 20000);
   el.onclick = async (ev) => {
     const b = ev.target.closest("[data-c]"); if (!b) return;
     const a = b.dataset.c;
-    if (a === "open") { showView("browse"); setKind(c.kind === "file" ? "software" : "url"); $("#q").value = c.url; doSearch(); }
+    if (a === "open" && many) Links.fill(c.text, true);
+    else if (a === "open") { showView("browse"); setKind(c.kind === "file" ? "software" : "url"); $("#q").value = c.url; doSearch(); }
     else if (a === "file") await api("download", { items: [{ kind: "file", url: c.url, title: c.url.split("/").pop() }] }).then(() => toast(t("Added to downloads"), "ok"));
     else if (a === "audio" || a === "video") await api("download", { items: [{ url: c.url, title: c.url }], options: barOptions({ mode: a }) }).then((r) =>
       toast(r.added ? t("Added to downloads") : r.already ? t("{n} already downloaded (skipped)", { n: 1 }) : t("Already in the download list"), "ok"));
@@ -1008,7 +1034,9 @@ async function pollJobs() {
     el.querySelector(".tag").textContent = jobFmt(j);
     const st = el.querySelector(".st"); st.className = "st " + j.status; st.textContent = t(STATUS_LABEL[j.status] || j.status);
     let info = j.stage ? t(j.stage) : "";
-    if (j.status === "scheduled" && j.scheduled_at) info = t("Starts {when}", { when: fmtWhen(j.scheduled_at) });
+    const live = j.status === "scheduled" && j.stage === "Waiting for the live stream to end";
+    if (live) info = `${info} · ${t("next check {when}", { when: fmtWhen(j.scheduled_at) })}`;
+    else if (j.status === "scheduled" && j.scheduled_at) info = t("Starts {when}", { when: fmtWhen(j.scheduled_at) });
     if (j.status === "queued" && j.position && !j.retry_at && j.stage !== "Waiting for internet connection...") info = t("Number {n} in line", { n: j.position }) + (info ? " · " + info : "");
     if (j.status === "running" && j.total) {
       info = `${info} · ${t("{p}% of {size}", { p: Math.round(j.percent), size: fmtBytes(j.total) })}${j.speed ? " · " + fmtBytes(j.speed) + "/s" : ""}${j.eta != null ? " · " + t("{t} left", { t: fmtDur(j.eta) }) : ""}`;
@@ -1347,6 +1375,7 @@ document.addEventListener("langchange", () => {
   if (!S.booted) return;
   setKind(S.kind, false);
   if (S.req && S.req.kind === "search") { S.title = t('Results for "{q}"', { q: S.req.query }); $("#rTitle").textContent = S.title; }
+  if (S.req && S.req.kind === "links") { S.title = t("Your links"); $("#rTitle").textContent = S.title; }
   updateSelInfo();
   if (S.entries.length) {
     render(true);

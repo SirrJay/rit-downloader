@@ -382,7 +382,7 @@ def library_scan():
 def jobs():
     return jsonify(jobs=E.manager.list(), stats=E.manager.stats(), hold=E.manager.hold_reason,
                    power=E.power_state.get("pending"), power_at=E.power_state.get("at"),
-                   clip=E.clip_state if E.clip_state.get("url") else None)
+                   clip=E.clip_state if E.clip_state.get("url") or E.clip_state.get("text") else None)
 
 
 # ---- files: delete (Recycle Bin), list per channel, play -----------------------------------
@@ -516,7 +516,7 @@ def player_items():
 
 @app.post("/api/clip/dismiss")
 def clip_dismiss():
-    E.clip_state.update({"url": None})
+    E.clip_state.update({"url": None, "text": None})
     return jsonify(ok=True)
 
 
@@ -581,11 +581,21 @@ def install_ffmpeg():
     return jsonify(ok=ok)
 
 
+def _exit():
+    """Leave cleanly: save the download list and stop converters first."""
+    try:
+        E.manager.flush()
+        streamer.stop_all()
+    finally:
+        os._exit(0)
+
+
 def _restart():
     time.sleep(0.6)
+    E.manager.flush()          # the new copy reads the list when it starts
     cmd = [sys.executable] if paths.FROZEN else [sys.executable, os.path.abspath(__file__)]
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(cmd + ["--no-browser", "--wait-port"], creationflags=flags, close_fds=True)
+    subprocess.Popen(cmd + ["--no-browser", "--wait-port", "--resume-jobs"], creationflags=flags, close_fds=True)
     os._exit(0)
 
 
@@ -597,7 +607,7 @@ def restart():
 
 @app.post("/api/quit")
 def quit_app():
-    threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0)), daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(0.5), _exit()), daemon=True).start()
     return jsonify(ok=True)
 
 
@@ -615,7 +625,7 @@ def run_tray():
             pystray.MenuItem("Open Rit Downloader", lambda: open_window(), default=True),
             pystray.MenuItem("Open downloads folder", lambda: E.open_path(E.settings.get()["download_dir"])),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit (stops downloads)", lambda icon: (icon.stop(), os._exit(0))),
+            pystray.MenuItem("Quit (stops downloads)", lambda icon: (icon.stop(), _exit())),
         )
         icon = pystray.Icon("RitDownloader", img, f"Rit Downloader {VERSION}", menu)
         E.notifier = lambda title, msg: icon.notify(msg, title)
@@ -637,7 +647,7 @@ def main():
     t.start()
     if not run_tray():
         t.join()
-    os._exit(0)
+    _exit()
 
 
 if __name__ == "__main__":

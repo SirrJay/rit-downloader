@@ -41,6 +41,17 @@ Open the **Player** tab to watch and listen to everything you have downloaded, a
 - **Clear results** in Browse. Duplicate copies found by the library can be deleted with one click.
 - **Optional:** turn on Settings > "Offer to download links I copy". When you copy a video or download link anywhere, the app offers to download it.
 
+## Paste many links at once
+Open **Browse > Many links** and paste a whole list: one link per line, or a message, email or web text with links in it.
+- Mix anything: videos, channels, playlists, software pages and direct files.
+- **Open a file** reads a text file, a CSV spreadsheet or saved browser bookmarks. You can also drop links or a file anywhere on the window.
+- **Show as a list** lets you look first and choose. **Download all now** queues everything with the quality set in the bottom bar. **🕒** schedules the whole list.
+- For channels and playlists, choose whether to take everything or only the first 5 to 100 videos.
+- Take only a part, or set the format, by adding it after a link: `https://youtu.be/... 0:10:00-1:05:00 mp3`
+- Repeated links and videos you already have are skipped. A report shows what happened to each link, and failed ones can be tried again or copied.
+- **Copy links** does the reverse: it copies the links of the selected results, to share or save.
+- Up to 1,000 links can be read at a time.
+
 ## Schedule downloads
 - In Browse, select videos or files and click **🕒 Schedule**. With nothing selected, it schedules everything new that's shown. Each software file card and a channel's "new videos" bar also has a 🕒 button.
 - Pick a time, or use **In 1 hour**, **Tonight at midnight**, **Tonight at 2:00**, **Tomorrow at 6:00** or **Saturday at 8:00**.
@@ -49,7 +60,7 @@ Open the **Player** tab to watch and listen to everything you have downloaded, a
 - Settings > Speed also has **download hours**, which limits all downloads to a daily time window.
 
 ## Each Browse tab keeps its own search
-Videos, Channels & people, Playlists, Paste a link and Software & files each remember their own search text, results, filters and Back history. A link pasted in Software & files never appears in the other tabs.
+Videos, Channels & people, Playlists, Paste a link, Many links and Software & files each remember their own search text, results, filters and Back history. A link pasted in Software & files never appears in the other tabs.
 
 ## The download list
 - **What you ask for last downloads first.** A new request goes to the front of the queue, and older unfinished items wait behind it. Every waiting item shows its place ("Number 3 in line").
@@ -60,6 +71,8 @@ Videos, Channels & people, Playlists, Paste a link and Software & files each rem
 
 ## Reliability and extra options
 - **Clear errors.** Messages such as "private video", "members only", "age-restricted", "not available in your country", "live stream not started" or "disk full" explain what to do.
+- **Live streams.** If a video is still live or has not started, the app waits and downloads the full recording when it ends. You can turn this off in Settings > Speed.
+- **Continue after a restart.** Optionally, unfinished downloads continue by themselves when the app starts (Settings > Speed).
 - **Automatic retries.** Network problems and YouTube rate limits are retried up to 3 times, with growing waits.
 - **Disk guard.** Downloads pause before the disk fills up. You choose how much space to keep free.
 - **Download hours.** Download only during set hours, such as cheap night-time data.

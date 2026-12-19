@@ -37,9 +37,10 @@
       <button data-kind="channels">Channels &amp; people</button>
       <button data-kind="playlists">Playlists</button>
       <button data-kind="url">Paste a link</button>
+      <button data-kind="links">Many links</button>
       <button data-kind="software">Software &amp; files</button>
     </div>
-    <div class="searchrow">
+    <div class="searchrow" id="searchRow">
       <select id="platform" title="Where to search">
         <option value="youtube">YouTube</option>
         <option value="youtube_new">YouTube, newest first</option>
@@ -59,6 +60,31 @@
         <option value="500">500 results</option>
       </select>
       <button id="go" class="btn primary">Search</button>
+    </div>
+    <div id="linksPanel" class="linkspanel hidden">
+      <textarea id="linksText" rows="7" spellcheck="false" placeholder="Paste your links here, one per line or mixed with other text"></textarea>
+      <div class="lp-row">
+        <span id="linksCount" class="lp-count" data-no-i18n></span>
+        <span class="lp-space"></span>
+        <label class="inline-sel">From channels and playlists, take
+          <select id="linksPer">
+            <option value="0">everything</option><option value="5">the first 5</option><option value="10">the first 10</option>
+            <option value="25">the first 25</option><option value="50">the first 50</option><option value="100">the first 100</option>
+          </select>
+        </label>
+      </div>
+      <div class="lp-row">
+        <button class="btn" id="linksFile" title="A text file, a spreadsheet saved as CSV, or saved browser bookmarks (HTML)">Open a file</button>
+        <button class="btn ghost" id="linksClear">Clear</button>
+        <input type="file" id="linksPick" class="hidden" multiple accept=".txt,.csv,.tsv,.html,.htm,.md,.json,.url,.m3u,.m3u8,.rtf,text/*">
+        <span class="lp-space"></span>
+        <button class="btn" id="linksLater" title="Choose a date and time to download all these links">🕒 Schedule</button>
+        <button class="btn" id="linksLoad" title="See what is behind the links first, then choose what to download (Ctrl+Enter)">Show as a list</button>
+        <button class="btn primary" id="linksAll" title="Download everything with the quality chosen in the bar at the bottom">Download all now</button>
+      </div>
+      <span class="muted small">Videos, channels, playlists, software and files can be mixed. You can also drop links or a list file anywhere on this window.</span>
+      <span class="muted small">To take only a part of a video, or choose its format, add it after the link, for example:</span>
+      <code data-no-i18n>https://youtu.be/… 0:10:00-1:05:00 mp3</code>
     </div>
     <div id="softPicks" class="softpicks hidden">
       <span class="muted small">Paste a download link or a program's download page from any website, or try one:</span>
@@ -125,6 +151,7 @@
       <button id="selNew" class="btn sm">Select new only</button>
       <button id="selAll" class="btn sm">Select all shown</button>
       <button id="selNone" class="btn ghost sm">Clear</button>
+      <button id="copyLinks" class="btn ghost sm" title="Copy the links of the selected items (or of everything shown)">Copy links</button>
       <button id="exportBtn" class="btn ghost sm" title="Save this list as a spreadsheet (CSV)">Export list</button>
       <button id="delSel" class="btn ghost sm hidden" title="Move the downloaded files of the selected videos to the Recycle Bin">Delete selected files</button>
       <button id="clearResults" class="btn ghost sm" title="Close these results">Clear results</button>
@@ -135,6 +162,7 @@
     </div>
   </div>
 
+  <div id="linksReport" class="linksreport card hidden" data-no-i18n></div>
   <div id="chanBar" class="chanbar card hidden">
     <img id="cbThumb" alt="" referrerpolicy="no-referrer">
     <div class="cbmain">
@@ -160,6 +188,8 @@
     <div class="herofeat">
       <div class="hf"><b class="hfi">⬇</b><div><h4>Software and files from any website</h4><p data-i18n-html>Paste a program's download link or download page (or a GitHub project) in <em>Software &amp; files</em>. Fast, resumable downloads with a SHA-256 check.</p></div>
         <button class="btn sm" id="heroSoft">Try it</button></div>
+      <div class="hf"><b class="hfi">☰</b><div><h4>Many links at once</h4><p data-i18n-html>Paste a whole list of links in <em>Many links</em>, or open a text file. Repeated links and videos you already have are skipped.</p></div>
+        <button class="btn sm" id="heroLinks">Paste links</button></div>
       <div class="hf"><b class="hfi">▶</b><div><h4>Built-in player</h4><p>Watch and listen to your downloads in the Player tab. It remembers where you stopped, and you can change the speed or set a sleep timer.</p></div>
         <button class="btn sm" id="heroPlayer">Open player</button></div>
     </div>
@@ -396,6 +426,8 @@
         </select>
       </label>
       <label class="toggle"><input type="checkbox" data-set="auto_retry"><span></span> Retry automatically after network problems or YouTube limits (up to 3 times)</label>
+      <label class="toggle"><input type="checkbox" data-set="resume_on_start"><span></span> Continue unfinished downloads when the app starts</label>
+      <label class="toggle"><input type="checkbox" data-set="wait_live"><span></span> If a video is still live or has not started, wait and download the full recording when it ends</label>
       <label class="toggle"><input type="checkbox" data-set="schedule_enabled"><span></span> Only download between these hours (for example cheaper night-time data)</label>
       <div class="inline">
         <label class="field sm">From <input type="time" data-set="schedule_start"></label>
@@ -626,6 +658,7 @@
 <div class="toasts" id="toasts"></div>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/links.js"></script>
 <script src="/static/player.js"></script>
 </body>
 </html>

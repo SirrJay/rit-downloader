@@ -505,3 +505,27 @@ input[type=datetime-local] { font: inherit; color: var(--text); background: var(
 .pl-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;
   background:color-mix(in srgb,var(--accent,#6aa9ff) 14%,transparent);color:var(--muted,#9aa4b2);white-space:nowrap}
 #plQuality{max-width:210px}
+
+/* ---------- many links */
+.linkspanel { display: flex; flex-direction: column; gap: 10px; }
+.linkspanel.hidden { display: none; }
+.linkspanel textarea { width: 100%; resize: vertical; min-height: 120px; max-height: 50vh; padding: 10px 12px; font: 13px/1.6 ui-monospace, Consolas, monospace;
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
+.linkspanel textarea:focus { outline: none; border-color: var(--accent); }
+.linkspanel code { font-size: 12px; color: var(--muted); align-self: flex-start; direction: ltr; }
+.lp-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lp-space { flex: 1; }
+.lp-count { font-size: 13px; font-weight: 600; }
+.linksreport { padding: 12px 14px; margin: 0 0 14px; }
+.lr-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lr-sum { flex: 1; min-width: 220px; font-size: 13px; }
+.lr-sum .bad { color: var(--bad); }
+.lr-sum .bar { margin-top: 8px; height: 4px; background: var(--surface3); border-radius: 4px; overflow: hidden; }
+.lr-sum .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.lr-rows { margin-top: 10px; max-height: 300px; overflow: auto; border-top: 1px solid var(--border); }
+.lr-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.lr-row .u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-row .st { color: var(--muted); }
+.lr-row.ok .st { color: var(--ok); }
+.lr-row.error .st { color: var(--bad); }
+body.dropping::after { content: ""; position: fixed; inset: 8px; border: 3px dashed var(--accent); border-radius: 16px; background: var(--accent-bg); z-index: 9999; pointer-events: none; }

@@ -88,6 +88,10 @@ def js_keys():
     # the built-in player has its own script
     psrc = open(os.path.join(STATIC, "player.js"), encoding="utf-8").read()
     keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', psrc)
+    # ... and so has the "Many links" tab
+    lsrc = open(os.path.join(STATIC, "links.js"), encoding="utf-8").read()
+    keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', lsrc)
+    keys += re.findall(r':\s*"([^"]+)"', re.search(r"const STATE = \{(.*?)\};", lsrc, re.S).group(1))
     return keys
 
 
@@ -115,6 +119,7 @@ def engine_keys():
     src = open(os.path.join(ROOT, "app", "engine.py"), encoding="utf-8").read()
     m = re.search(r"ERROR_RULES = \[(.*?)\n\]", src, re.S)
     keys = re.findall(r'"([A-Z][^"]+\.)"\),', m.group(1)) if m else []
+    keys += ["No links were found in this text."]
     for line in src.splitlines():                 # status lines shown in the Downloads list
         if ".stage" in line and "=" in line and "Merger" not in line:
             keys += [k for k in re.findall(r'"([^"]+)"', line) if k[:1].isupper()]

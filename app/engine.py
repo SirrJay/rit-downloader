@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 from datetime import datetime, timezone
 
@@ -17,7 +18,7 @@ import paths
 from paths import DATA, IS_MAC, IS_WIN
 
 import yt_dlp
-from yt_dlp.utils import DownloadCancelled, sanitize_filename
+from yt_dlp.utils import DownloadCancelled
 
 # bundled tools first on PATH (ffmpeg, ffprobe, deno)
 for _d in (paths.USER_BIN, paths.BUNDLED_BIN):
@@ -153,6 +154,8 @@ DEFAULTS = {
     "watch_clipboard": False,
     "stream_quality": 720,
     "player_hwaccel": True,
+    "resume_on_start": False,
+    "wait_live": True,
     "search_limit": 50,
     "theme": "dark",
     "language": "",
@@ -504,16 +507,19 @@ class Browse:
         self.error = None
         self.cancel = False
         self.status = "Starting..."
-        self.max = 0
+        self.max = int(req.get("max") or 0)
+        self.links = None        # bulk links: one report line per pasted link
+        self.auto = None         # bulk links, "Download all now": how many were added / skipped so far
         self.channel = None      # set when listing a channel: {id, name, url, thumb}
         self.lock = threading.Lock()
 
     def add(self, item):
         with self.lock:
             if item["id"] in self.seen:
-                return
+                return False
             self.seen.add(item["id"])
             self.entries.append(item)
+            return True
 
     def snapshot(self, since):
         with self.lock:
@@ -521,6 +527,9 @@ class Browse:
             snap = {"id": self.id, "title": self.title, "entries": new,
                     "total": len(self.entries), "done": self.done, "error": self.error,
                     "status": self.status}
+            if self.links is not None:
+                snap["links"] = [dict(x) for x in self.links]
+                snap["auto"] = dict(self.auto) if self.auto else None
         annotate(new)
         if self.channel:
             snap["channel"] = channel_info(self.channel)
@@ -535,7 +544,7 @@ def start_browse(req):
     browses[b.id] = b
     # keep memory bounded
     if len(browses) > 20:
-        for k in list(browses)[:-20]:
+        for k in [k for k in list(browses)[:-20] if browses[k].done]:   # never one that is still loading
             browses.pop(k, None)
     threading.Thread(target=_run_browse, args=(b,), daemon=True).start()
     return b.id
@@ -641,10 +650,152 @@ def looks_like_video_page(page):
     return False
 
 
+MAX_LINKS = 1000
+_YT_VIDEO = re.compile(r"^https?://(?:(?:www\.|m\.|music\.)?youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|live/|embed/)|youtu\.be/)"
+                       r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])", re.I)
+
+
+def yt_video_id(url):
+    m = _YT_VIDEO.match(url or "")
+    return m.group(1) if m else None
+
+
+def quick_lookup(vid):
+    """Title and channel of a YouTube video in one small request (no length). None if YouTube refuses."""
+    url = f"https://www.youtube.com/watch?v={vid}"
+    try:
+        with _urlopen("https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(url, safe=""), 12) as r:
+            d = json.load(r)
+    except Exception:
+        return None
+    return normalize({"ie_key": "Youtube", "id": vid, "url": url, "title": d.get("title"),
+                      "channel": d.get("author_name"), "channel_url": d.get("author_url")})
+
+
+def job_item(e):
+    """Turn a listed entry into a download request (the same fields the interface sends)."""
+    if e.get("kind") == "file":
+        return {"kind": "file", "url": e["url"], "title": e["title"], "host": e.get("host"), "referrer": e.get("link")}
+    return {k: e.get(k) for k in ("url", "title", "thumb", "channel", "duration", "vid", "site", "channel_id",
+                                  "section", "mode", "group")}
+
+
+def _run_links(b):
+    """Bulk links: look up every pasted link (a few at a time) and list the results in the pasted order.
+    req: links [{url, section?, mode?}], per_link (0 = everything in channels / playlists),
+         download {options, schedule_at}: also queue everything as soon as it is found."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as Waiting
+    links = []
+    for x in (b.req.get("links") or [])[:MAX_LINKS]:
+        x = {"url": x} if isinstance(x, str) else x
+        u = str(x.get("url") or "").strip()
+        if re.match(r"^https?://", u, re.I):
+            links.append({**x, "url": u})
+    b.links = [{"url": x["url"], "state": "waiting", "count": 0, "title": "", "error": None} for x in links]
+    b.title = "Links"
+    dl = b.req.get("download")
+    if dl:
+        b.auto = {"added": 0, "already": 0, "queued": 0}
+    batch, subs = time.time(), {}
+    # many full look-ups in a row make YouTube ask "are you a robot?", so longer lists use the light one
+    quick = sum(1 for x in links if yt_video_id(x["url"])) > 5
+    seen_vids, vid_locks = {}, {}
+    for x in links:
+        vid_locks.setdefault(yt_video_id(x["url"]), threading.Lock())
+
+    def look(i):
+        if b.cancel:
+            return None
+        b.links[i]["state"] = "loading"
+        url, vid = links[i]["url"], yt_video_id(links[i]["url"])
+        sub = subs[i] = Browse({"kind": "url", "query": url, "tabs": b.req.get("tabs") or ["videos", "streams"],
+                                "max": int(b.req.get("per_link") or 0)})
+        if vid:
+            # a video link that also names a playlist (&list=...) means just that video here
+            sub.req["query"] = f"https://www.youtube.com/watch?v={vid}"
+            with vid_locks[vid]:             # the same video on several lines is looked up once
+                e = seen_vids.get(vid) or (quick_lookup(vid) if quick else None)
+                if not e:
+                    _run_browse(sub)
+                    if not sub.entries and sub.error in BUSY_ERRORS:
+                        e = quick_lookup(vid)     # robot check or limit: the title is enough to list and queue it
+                    elif sub.entries:
+                        seen_vids[vid] = dict(sub.entries[0])
+                if e:
+                    seen_vids[vid] = e
+                    sub.error = None
+                    sub.add(dict(e))
+            return sub
+        _run_browse(sub)
+        return sub
+
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
+        futures = [pool.submit(look, i) for i in range(len(links))]
+        for i, fut in enumerate(futures):
+            sub = None
+            while not b.cancel:
+                try:
+                    sub = fut.result(timeout=0.5)
+                    break
+                except Waiting:
+                    continue
+                except Exception as ex:
+                    b.links[i].update(state="error", error=clean_error(ex))
+                    break
+            if b.cancel:
+                break
+            if sub is None:
+                continue
+            spec, row = links[i], b.links[i]
+            entries = list(sub.entries)
+            single = len(entries) == 1 and entries[0].get("kind") == "video"
+            fresh = []
+            for e in entries:
+                e = {**e, "link": spec["url"]}
+                if spec.get("mode") in ("audio", "video") and e.get("kind") == "video":
+                    e["mode"] = spec["mode"]
+                if spec.get("section") and single:
+                    e["section"] = spec["section"]
+                if e.get("mode") or e.get("section"):
+                    e["id"] += f"#{e.get('mode') or ''}#{e.get('section') or ''}"
+                if not single and sub.title and e.get("kind") == "video":
+                    e["group"] = sub.title
+                if b.add(e):
+                    fresh.append(e)
+            row.update(count=len(entries), title=entries[0]["title"] if len(entries) == 1 else sub.title)
+            if not entries:
+                row.update(state="error", error=sub.error or "No videos or downloadable files were found at this link.")
+            else:
+                row["state"] = "ok"
+            if dl and fresh:
+                items = [job_item(e) for e in fresh if e.get("kind") in ("video", "file")]
+                r = manager.add(items, dl.get("options"), schedule_at=dl.get("schedule_at"), batch=batch)
+                for k in b.auto:
+                    b.auto[k] += r[k]
+            b.status = f"{i + 1} / {len(links)}"
+        if b.cancel:
+            for sub in list(subs.values()):
+                sub.cancel = True
+            for row in b.links:
+                if row["state"] in ("waiting", "loading"):
+                    row["state"] = "stopped"
+            b.status = "Stopped"
+        if not links:
+            b.error = "No links were found in this text."
+    except Exception as ex:
+        b.error = clean_error(ex)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+        b.done = True
+
+
 def _run_browse(b):
     s = settings.get()
     req = b.req
     kind = req.get("kind", "search")
+    if kind == "links":
+        return _run_links(b)
     q = (req.get("query") or "").strip()
     limit = int(req.get("limit") or s.get("search_limit") or 50)
     platform = req.get("platform", "youtube")
@@ -665,6 +816,8 @@ def _run_browse(b):
             b.max = limit
         else:  # url / channel listing
             b.max = int(req.get("max") or 0)
+            if re.search(r"[?&]list=RD", q) and not b.max:
+                b.max = 200          # YouTube "Mix" lists never end
             if is_yt_channel(q):
                 base = channel_base(q)
                 tabs = req.get("tabs") or ["videos"]
@@ -740,7 +893,7 @@ ERROR_RULES = [
     ("live", ("is live now", "currently live"), "This video is live right now. Try again after the stream ends."),
     ("geo", ("not available in your country", "geo restrict", "geo-restrict", "blocked it in your country"),
      "This video is not available in your country."),
-    ("unavailable", ("video unavailable", "has been removed", "not available", "does not exist", "account associated"),
+    ("unavailable", ("video unavailable", "video is unavailable", "has been removed", "not available", "does not exist", "account associated"),
      "This video is unavailable or was removed."),
     ("disk", ("no space left", "errno 28", "disk full", "not enough space"), "The disk is full."),
     ("blocked", ("403 client error", "forbidden for url", "http error 403"),
@@ -755,6 +908,7 @@ ERROR_RULES = [
      "Network problem. The app will try again automatically."),
 ]
 RETRYABLE = {"network": 30, "ratelimit": 180, "bot": 600}
+BUSY_ERRORS = {friendly for code, _, friendly in ERROR_RULES if code in ("ratelimit", "bot")}
 
 
 def classify_error(msg):
@@ -905,44 +1059,67 @@ class Manager:
         self._seq = 0
         self._offline_check = 0
         self.last_batch = None
+        self._save_lock = threading.Lock()
         self._load()
         threading.Thread(target=self._scheduler, daemon=True).start()
         threading.Thread(target=self._saver, daemon=True).start()
 
     # persistence ------------------------------------------------------------
     def _load(self):
+        # "--resume-jobs": the app restarted itself (for example after an update)
+        resume = settings.get().get("resume_on_start") or "--resume-jobs" in sys.argv
         try:
             with open(JOBS_FILE, encoding="utf-8") as f:
-                for d in json.load(f):
-                    j = Job.from_dict(d)
-                    if j.status in ("running", "queued"):
-                        j.status, j.stage = "paused", "Paused (app was closed)"
-                    if not d.get("batch"):
-                        j.batch = j.created          # jobs from older versions keep their original order
-                    self._seq += 1
-                    j.seq = j.seq or self._seq
-                    self._seq = max(self._seq, j.seq)
-                    if j.status == "error" and is_cookie_error(j.error):
-                        # failed only because the browser sign-in could not be read (fixed in 1.2)
-                        j.status, j.stage, j.error = "paused", "Ready to retry: the sign-in problem is fixed", None
-                    self.jobs.append(j)
+                saved = json.load(f)
+        except FileNotFoundError:
+            return
         except Exception:
-            pass
+            try:                       # unreadable list: keep a copy instead of overwriting it
+                shutil.copyfile(JOBS_FILE, JOBS_FILE + ".bad")
+            except OSError:
+                pass
+            return
+        for d in saved if isinstance(saved, list) else []:
+            try:
+                j = Job.from_dict(d)
+                if j.status in ("running", "queued"):
+                    if resume:
+                        j.status, j.stage, j.retry_at = "queued", "", None
+                        self._start_batch()
+                    else:
+                        j.status, j.stage = "paused", "Paused (app was closed)"
+                if not d.get("batch"):
+                    j.batch = j.created          # jobs from older versions keep their original order
+                self._seq += 1
+                j.seq = j.seq or self._seq
+                self._seq = max(self._seq, j.seq)
+                if j.status == "error" and is_cookie_error(j.error):
+                    # failed only because the browser sign-in could not be read (fixed in 1.2)
+                    j.status, j.stage, j.error = "paused", "Ready to retry: the sign-in problem is fixed", None
+                self.jobs.append(j)
+            except Exception as ex:    # one damaged entry must not lose the rest of the list
+                print("download list entry skipped:", ex, file=sys.stderr)
 
     def _saver(self):
         while True:
             time.sleep(3)
             if self._dirty:
-                self._dirty = False
-                try:
-                    with self.lock:
-                        data = [j.to_dict() for j in self.jobs]
-                    tmp = JOBS_FILE + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump(data, f)
-                    os.replace(tmp, JOBS_FILE)
-                except Exception:
-                    pass
+                self.flush()
+
+    def flush(self):
+        """Write the download list to disk now (also called right before the app exits)."""
+        with self._save_lock:
+            self._dirty = False
+            try:
+                with self.lock:
+                    data = [j.to_dict() for j in self.jobs]
+                tmp = JOBS_FILE + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                os.replace(tmp, JOBS_FILE)
+            except Exception as ex:
+                self._dirty = True            # try again at the next round
+                print("saving the download list:", ex, file=sys.stderr)
 
     def touch(self):
         self._dirty = True
@@ -950,17 +1127,17 @@ class Manager:
             self.cv.notify_all()
 
     # API --------------------------------------------------------------------
-    def add(self, items, opts_override=None, group=None, force=False, schedule_at=None):
+    def add(self, items, opts_override=None, group=None, force=False, schedule_at=None, batch=None):
         """Queue downloads. Videos already in the library (for this mode) are skipped unless force=True.
+        An item may carry its own "mode" (audio / video) and "section" (part of the video).
         Returns {"added", "already" (in library), "queued" (already in the list)}."""
         s = settings.get()
         if opts_override:
             s.update(opts_override)
-        mode = s.get("mode")
         skip_known = s.get("archive", True) and not force
         redl = s.get("redownload_deleted")
         added = already = queued = 0
-        batch = time.time()
+        batch = batch or time.time()
         with self.lock:
             active = set()
             for j in self.jobs:
@@ -968,9 +1145,10 @@ class Manager:
                     if j.kind == "file":
                         active.add(("file", j.url))
                         continue
-                    active.add((j.url, j.format_id, j.opts.get("mode")))
+                    # different parts of one video are different downloads
+                    active.add((j.url, j.format_id, j.opts.get("mode"), j.section))
                     if j.vid:
-                        active.add((j.vid, j.opts.get("mode")))
+                        active.add((j.vid, j.opts.get("mode"), j.section))
             for it in items:
                 url = it.get("url")
                 if not url:
@@ -993,19 +1171,21 @@ class Manager:
                     self.jobs.append(j)
                     added += 1
                     continue
-                if (url, it.get("format_id"), mode) in active or (vid and (vid, mode) in active):
+                mode = it["mode"] if it.get("mode") in ("audio", "video") else s.get("mode")
+                section = it.get("section") or None
+                if (url, it.get("format_id"), mode, section) in active or (vid and (vid, mode, section) in active):
                     queued += 1
                     continue
-                if skip_known and vid and not it.get("section") and library.is_downloaded(vid, mode, redl):
+                if skip_known and vid and not section and library.is_downloaded(vid, mode, redl):
                     already += 1
                     continue
-                active.add((url, it.get("format_id"), mode))
+                active.add((url, it.get("format_id"), mode, section))
                 if vid:
-                    active.add((vid, mode))
+                    active.add((vid, mode, section))
                 j = Job(url, it.get("title"), it.get("thumb"), it.get("group") or group,
-                        it.get("format_id"), dict(s), it.get("channel", ""), it.get("duration"))
+                        it.get("format_id"), {**s, "mode": mode}, it.get("channel") or "", it.get("duration"))
                 j.vid, j.site, j.channel_id, j.force = vid, it.get("site"), it.get("channel_id"), bool(force)
-                j.section = it.get("section") or None
+                j.section = section
                 self._seq += 1
                 j.batch, j.seq = batch, self._seq
                 self.jobs.append(j)
@@ -1062,9 +1242,24 @@ class Manager:
         # newest request first; inside a request keep the original order
         return (j.batch or j.created or 0, -(j.seq or 0))
 
+    @staticmethod
+    def _drop_partial(j):
+        """A file download that will not continue: remove its half-finished pieces."""
+        if j.kind == "file" and j.filepath and j.status != "done":
+            for ext in (".ripart", ".ripart.json"):
+                try:
+                    os.remove(j.filepath + ext)
+                except OSError:
+                    pass
+
     def action(self, ids, act, value=None):
         with self.lock:
-            targets = [j for j in self.jobs if (ids == "all" or j.id in ids)]
+            wanted = ids if ids == "all" else set(ids)
+            targets = [j for j in self.jobs if (ids == "all" or j.id in wanted)]
+            if ids == "all" and act == "resume":      # "Resume all" must not restart canceled or failed ones
+                targets = [j for j in targets if j.status == "paused"]
+            elif ids == "all" and act == "retry":     # "Retry failed" means exactly that
+                targets = [j for j in targets if j.status == "error"]
             for j in targets:
                 if act == "schedule" and value and j.status in ("queued", "paused", "scheduled", "error", "canceled"):
                     j.status, j.stage, j.scheduled_at = "scheduled", "Scheduled", float(value)
@@ -1076,6 +1271,7 @@ class Manager:
                         j.stop_reason = "cancel"
                     elif j.status in ("queued", "paused", "scheduled"):
                         j.status, j.stage = "canceled", ""
+                        self._drop_partial(j)
                 elif act == "pause":
                     if j.status == "running":
                         j.stop_reason = "pause"
@@ -1092,6 +1288,7 @@ class Manager:
                         j.stop_reason = "cancel"
                         j.remove_after = True
                     else:
+                        self._drop_partial(j)
                         self.jobs.remove(j)
             if act == "top":
                 # "Download first": move these to the front of the queue (newest request)
@@ -1114,6 +1311,8 @@ class Manager:
                     if j.status == "running":
                         j.stop_reason = "cancel"
                         j.remove_after = True
+                    else:
+                        self._drop_partial(j)
                 self.jobs = [j for j in self.jobs if j.status == "running"]
         self.touch()
 
@@ -1127,32 +1326,39 @@ class Manager:
     # workers ----------------------------------------------------------------
     def _scheduler(self):
         while True:
-            with self.cv:
-                st = settings.get()
-                limit = max(1, min(8, int(st.get("concurrency") or 1)))
-                nxt = None
-                now0 = time.time()
-                for sj in self.jobs:
-                    if sj.status == "scheduled" and (sj.scheduled_at or 0) <= now0:
-                        sj.status, sj.stage, sj.batch, sj.scheduled_at = "queued", "", now0, None
-                        self._start_batch()
-                        self._dirty = True
-                if self.hold == "offline" and time.time() - self._offline_check > 10:
-                    self._offline_check = time.time()
-                    threading.Thread(target=self._recheck_online, daemon=True).start()
-                self.hold_reason = self.hold or ("schedule" if st.get("schedule_enabled") and not in_window(st) else None)
-                if not self.hold_reason and self.running < limit:
-                    now = time.time()
-                    ready = [j for j in self.jobs if j.status == "queued" and (j.retry_at or 0) <= now]
-                    nxt = max(ready, key=self._priority) if ready else None
-                if nxt is None:
-                    self._check_batch_done()
-                    self.cv.wait(timeout=1.0)
-                    continue
-                nxt.status, nxt.stage, nxt.percent = "running", "Starting...", 0
-                nxt.error = nxt.error_raw = None
-                self.running += 1
-            threading.Thread(target=self._run, args=(nxt,), daemon=True).start()
+            try:
+                self._schedule_once()
+            except Exception as ex:          # one bad value must never stop all downloads
+                print("scheduler:", ex, file=sys.stderr)
+                time.sleep(2)
+
+    def _schedule_once(self):
+        with self.cv:
+            st = settings.get()
+            limit = max(1, min(8, int(st.get("concurrency") or 1)))
+            nxt = None
+            now0 = time.time()
+            for sj in self.jobs:
+                if sj.status == "scheduled" and (sj.scheduled_at or 0) <= now0:
+                    sj.status, sj.stage, sj.batch, sj.scheduled_at = "queued", "", now0, None
+                    self._start_batch()
+                    self._dirty = True
+            if self.hold == "offline" and time.time() - self._offline_check > 10:
+                self._offline_check = time.time()
+                threading.Thread(target=self._recheck_online, daemon=True).start()
+            self.hold_reason = self.hold or ("schedule" if st.get("schedule_enabled") and not in_window(st) else None)
+            if not self.hold_reason and self.running < limit:
+                now = time.time()
+                ready = [j for j in self.jobs if j.status == "queued" and (j.retry_at or 0) <= now]
+                nxt = max(ready, key=self._priority) if ready else None
+            if nxt is None:
+                self._check_batch_done()
+                self.cv.wait(timeout=1.0)
+                return
+            nxt.status, nxt.stage, nxt.percent = "running", "Starting...", 0
+            nxt.error = nxt.error_raw = None
+            self.running += 1
+        threading.Thread(target=self._run, args=(nxt,), daemon=True).start()
 
     def _run(self, job):
         if job.kind == "file":
@@ -1165,7 +1371,7 @@ class Manager:
             # always use the current folder/sign-in/network settings so restored jobs follow changes
             cur = settings.get()
             for k in ("download_dir", "cookies_browser", "cookies_file", "proxy", "rate_limit", "fragments",
-                      "normalize_audio", "min_free_gb", "archive", "redownload_deleted", "organize", "date_prefix"):
+                      "normalize_audio", "min_free_gb", "archive", "wait_live", "redownload_deleted", "organize", "date_prefix"):
                 s[k] = cur.get(k)
             os.makedirs(s["download_dir"], exist_ok=True)
             mode = s.get("mode") or "video"
@@ -1193,7 +1399,7 @@ class Manager:
                         job.stage = "Sign-in unavailable, continuing without it..."
                         continue
                     raise
-            if job.status == "skipped":
+            if job.status == "skipped" or job.status == "done":
                 return
             if job.stop_reason:
                 raise DownloadCancelled()
@@ -1215,6 +1421,9 @@ class Manager:
                 job.status, job.stage = "paused", "Paused"
             else:
                 job.status, job.stage = "canceled", "Canceled"
+        except LiveWait as w:
+            job.status, job.scheduled_at = "scheduled", w.at
+            job.stage = "Waiting for the live stream to end"
         except DiskLow:
             job.status, job.stage = "paused", "Paused: not enough disk space"
             self.hold = "disk"
@@ -1369,6 +1578,8 @@ class Manager:
                 hops += 1
             if job.stop_reason:
                 raise DownloadCancelled()
+            if info.get("_type") in ("playlist", "multi_video") and self._split_playlist(job, s, info):
+                return info
             vid = info.get("id") or job.vid
             job.vid = vid
             job.site = info.get("extractor_key") or job.site
@@ -1379,6 +1590,11 @@ class Manager:
             if not job.thumb:
                 job.thumb = info.get("thumbnail") or ""
             ls = info.get("live_status")
+            if ls in ("is_upcoming", "is_live", "post_live") and not job.section and s.get("wait_live", True) \
+                    and time.time() - job.created < 14 * 86400:
+                # a church service that is still live: come back later and save the full recording
+                start = float(info.get("release_timestamp") or 0)
+                raise LiveWait(max(time.time() + 600, start + 1800 if ls == "is_upcoming" else 0))
             if ls == "is_upcoming":
                 raise RuntimeError("This live event will begin later (is_upcoming)")
             if ls == "is_live" and not job.section:
@@ -1401,6 +1617,31 @@ class Manager:
                 if rd and rd[-1].get("filepath"):
                     job.filepath = rd[-1]["filepath"]
         return info
+
+    def _split_playlist(self, job, s, info):
+        """The link is a whole channel or playlist: queue its videos one by one, so each is tracked, skipped when
+        already downloaded, and saved in the right folder. False = treat the link as one download."""
+        job.stage = "Listing the videos..."
+        sub = Browse({"kind": "url", "query": job.url, "tabs": ["videos", "streams"]})
+        _run_browse(sub)
+        vids = [e for e in sub.entries if e.get("kind") == "video" and e.get("url") and e["url"] != job.url]
+        if job.stop_reason:
+            raise DownloadCancelled()
+        if not vids:
+            return False                 # one post with several clips: yt-dlp downloads them together
+        title = re.sub(r" - (Videos|Live|Shorts|Home)$", "", info.get("title") or sub.title or job.title)
+        self.add([{**job_item(e), "group": title} for e in vids], job.opts, force=job.force, batch=job.batch)
+        job.title, job.status, job.stage, job.percent = title, "done", "Added its videos to the list", 100
+        return True
+
+
+class LiveWait(Exception):
+    """The video is live (or not started): try again at `at`."""
+
+    def __init__(self, at):
+        super().__init__("waiting for a live stream")
+        self.at = at
+
 
 class DiskLow(Exception):
     pass
@@ -1990,14 +2231,14 @@ def _read_clipboard():
             if not ptr:
                 return None
             try:
-                return ctypes.wstring_at(ptr)[:2100]
+                return ctypes.wstring_at(ptr)[:200000]
             finally:
                 k32.GlobalUnlock(h)
         finally:
             u32.CloseClipboard()
     if IS_MAC:
         try:
-            return subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=2).stdout[:2100]
+            return subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=2).stdout[:200000]
         except Exception:
             return None
     return None
@@ -2020,7 +2261,10 @@ def _clipboard_loop():
             continue
         if txt and txt != last:
             last = txt
-            if _URL_RE.match(txt):
+            many = len(set(re.findall(r"https?://[^\s\"'<>]{6,}", txt)))
+            if many > 1:
+                clip_state.update({"url": None, "text": txt, "count": many, "at": time.time(), "kind": "many"})
+            elif _URL_RE.match(txt):
                 clip_state.update({"url": txt, "at": time.time(),
                                    "kind": "media" if has_media_extractor(txt) else
                                    ("file" if fileget.looks_like_file_url(txt) else "link")})
