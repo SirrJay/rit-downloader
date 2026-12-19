@@ -645,6 +645,8 @@
  "Already downloaded (skipped)",
  "Already exists",
  "Paused (app was closed)",
+ "The video site stopped sending this part before it was complete. The app will try again automatically.",
+ "The chosen part starts after the end of this video.",
  "Your browser sign-in could not be read. Downloads now continue without it. See Settings > Sign-in.",
  "YouTube asked to confirm you're not a robot. The app will try again later. A longer pause between downloads, or a sign-in, helps.",
  "YouTube is limiting downloads for now. The app will try again automatically.",
@@ -668,6 +670,7 @@
  "Waiting for internet connection...",
  "Waiting to retry...",
  "Checking file (SHA-256)...",
+ "Checking the file...",
  "Listing the videos...",
  "Added its videos to the list"
 ]

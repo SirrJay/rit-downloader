@@ -638,5 +638,8 @@
 "Stopped": "已停止",
 "Waiting for the live stream to end": "正在等待直播结束",
 "Listing the videos...": "正在列出视频...",
-"Added its videos to the list": "其视频已添加到列表"
+"Added its videos to the list": "其视频已添加到列表",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "视频网站在此片段传完之前停止了发送。应用会自动重试。",
+"Checking the file...": "正在检查文件...",
+"The chosen part starts after the end of this video.": "所选片段的开始时间超出了此视频的长度。"
 }

@@ -635,5 +635,8 @@
 "Stopped": "An tsayar",
 "Waiting for the live stream to end": "Ana jiran watsa shirin kai tsaye ya ƙare",
 "Listing the videos...": "Ana jera bidiyon...",
-"Added its videos to the list": "An ƙara bidiyonsa zuwa jeri"
+"Added its videos to the list": "An ƙara bidiyonsa zuwa jeri",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "Shafin bidiyo ya daina aika wannan sashe kafin ya cika. Manhajar za ta sake gwadawa da kanta.",
+"Checking the file...": "Ana duba fayil ɗin...",
+"The chosen part starts after the end of this video.": "Sashen da aka zaɓa ya fara bayan ƙarshen wannan bidiyon."
 }

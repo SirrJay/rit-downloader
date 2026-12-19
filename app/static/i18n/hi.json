@@ -635,5 +635,8 @@
 "Stopped": "रोका गया",
 "Waiting for the live stream to end": "लाइव स्ट्रीम समाप्त होने की प्रतीक्षा",
 "Listing the videos...": "वीडियो की सूची बन रही है...",
-"Added its videos to the list": "इसके वीडियो सूची में जोड़े गए"
+"Added its videos to the list": "इसके वीडियो सूची में जोड़े गए",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "वीडियो साइट ने यह भाग पूरा होने से पहले भेजना बंद कर दिया। ऐप अपने आप फिर कोशिश करेगा।",
+"Checking the file...": "फ़ाइल की जाँच हो रही है...",
+"The chosen part starts after the end of this video.": "चुना गया भाग इस वीडियो के अंत के बाद शुरू होता है।"
 }

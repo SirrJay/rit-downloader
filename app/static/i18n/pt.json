@@ -633,5 +633,8 @@
 "Stopped": "Parado",
 "Waiting for the live stream to end": "À espera que o direto termine",
 "Listing the videos...": "A listar os vídeos...",
-"Added its videos to the list": "Os vídeos foram adicionados à lista"
+"Added its videos to the list": "Os vídeos foram adicionados à lista",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "O site de vídeo deixou de enviar esta parte antes de estar completa. A aplicação tentará de novo automaticamente.",
+"Checking the file...": "A verificar o ficheiro...",
+"The chosen part starts after the end of this video.": "A parte escolhida começa depois do fim deste vídeo."
 }

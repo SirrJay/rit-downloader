@@ -635,5 +635,8 @@
 "Stopped": "Ó dúró",
 "Waiting for the live stream to end": "Ó ń dúró kí ìgbóhùnsáfẹ́fẹ́ parí",
 "Listing the videos...": "Ó ń to àwọn fídíò...",
-"Added its videos to the list": "A ti fi àwọn fídíò rẹ̀ kún àkójọ"
+"Added its videos to the list": "A ti fi àwọn fídíò rẹ̀ kún àkójọ",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "Ojúlé fídíò náà dá fífi apá yìí ránṣẹ́ dúró kí ó tó pé. Áàpù yóò tún gbìyànjú fúnra rẹ̀.",
+"Checking the file...": "Ó ń yẹ fáìlì wò...",
+"The chosen part starts after the end of this video.": "Apá tí a yàn bẹ̀rẹ̀ lẹ́yìn ìparí fídíò yìí."
 }

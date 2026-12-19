@@ -635,5 +635,8 @@
 "Stopped": "متوقف",
 "Waiting for the live stream to end": "في انتظار انتهاء البث المباشر",
 "Listing the videos...": "جارٍ سرد الفيديوهات...",
-"Added its videos to the list": "أضيفت فيديوهاته إلى القائمة"
+"Added its videos to the list": "أضيفت فيديوهاته إلى القائمة",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "توقف موقع الفيديو عن إرسال هذا الجزء قبل اكتماله. سيحاول التطبيق مرة أخرى تلقائياً.",
+"Checking the file...": "جارٍ فحص الملف...",
+"The chosen part starts after the end of this video.": "الجزء المختار يبدأ بعد نهاية هذا الفيديو."
 }

@@ -635,5 +635,8 @@
 "Stopped": "Остановлено",
 "Waiting for the live stream to end": "Ожидание окончания прямого эфира",
 "Listing the videos...": "Получение списка видео...",
-"Added its videos to the list": "Видео добавлены в список"
+"Added its videos to the list": "Видео добавлены в список",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "Видеосайт прервал передачу этого фрагмента. Приложение автоматически повторит попытку.",
+"Checking the file...": "Проверка файла...",
+"The chosen part starts after the end of this video.": "Выбранный фрагмент начинается после конца этого видео."
 }

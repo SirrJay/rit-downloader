@@ -635,5 +635,8 @@
 "Stopped": "Dihentikan",
 "Waiting for the live stream to end": "Menunggu siaran langsung selesai",
 "Listing the videos...": "Mendaftar video...",
-"Added its videos to the list": "Videonya ditambahkan ke daftar"
+"Added its videos to the list": "Videonya ditambahkan ke daftar",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "Situs video berhenti mengirim bagian ini sebelum selesai. Aplikasi akan mencoba lagi secara otomatis.",
+"Checking the file...": "Memeriksa file...",
+"The chosen part starts after the end of this video.": "Bagian yang dipilih dimulai setelah akhir video ini."
 }

@@ -14,11 +14,14 @@ from datetime import datetime, timezone
 
 import fileget
 import library
+import partget
 import paths
 from paths import DATA, IS_MAC, IS_WIN
 
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
+
+partget.install()
 
 # bundled tools first on PATH (ffmpeg, ffprobe, deno)
 for _d in (paths.USER_BIN, paths.BUNDLED_BIN):
@@ -334,9 +337,10 @@ def build_download_args(s, group=None, format_id=None, no_cookies=False, section
         if q != "best":
             sort.append(f"res:{q}")
         if cont == "webm":
-            sort += ["vcodec:vp9", "acodec:opus"]
+            sort += ["vcodec:vp9", "res", "fps", "acodec:opus"]
         elif s.get("video_codec") == "compatible":
-            sort += ["vcodec:h264", "acodec:m4a"]
+            # picture size before sound format: otherwise a small ready-made 360p file with AAC sound beats 1080p
+            sort += ["vcodec:h264", "res", "fps", "acodec:m4a"]
         if format_id:
             a += ["-f", f"{format_id}+ba/{format_id}"]
         elif s.get("video_codec") == "compatible" and cont != "webm":
@@ -875,6 +879,9 @@ def clean_error(ex):
 
 # (code, friendly message) - the messages are translated in the interface
 ERROR_RULES = [
+    ("incomplete", (partget.INCOMPLETE,),
+     "The video site stopped sending this part before it was complete. The app will try again automatically."),
+    ("part", ("starts after the end",), "The chosen part starts after the end of this video."),
     ("cookies", ("could not copy chrome cookie", "could not copy", "failed to load cookies", "failed to decrypt"),
      "Your browser sign-in could not be read. Downloads now continue without it. See Settings > Sign-in."),
     ("bot", ("not a bot", "confirm you're not", "confirm you’re not"),
@@ -907,7 +914,7 @@ ERROR_RULES = [
                  "connection refused", "ssl", "incompleteread", "read error"),
      "Network problem. The app will try again automatically."),
 ]
-RETRYABLE = {"network": 30, "ratelimit": 180, "bot": 600}
+RETRYABLE = {"incomplete": 20, "network": 30, "ratelimit": 180, "bot": 600}
 BUSY_ERRORS = {friendly for code, _, friendly in ERROR_RULES if code in ("ratelimit", "bot")}
 
 
@@ -1030,6 +1037,8 @@ class JobLogger:
             self.job.stage = "Merging video + audio..."
         elif "[ExtractAudio]" in msg:
             self.job.stage = "Converting audio..."
+            if "Destination" in msg:
+                self.job.skipped = False         # only the source was already there; the audio file is new
         elif "[VideoConvertor]" in msg or "[VideoRemuxer]" in msg:
             self.job.stage = "Converting video..."
         elif "has already been downloaded" in msg:
@@ -1611,12 +1620,63 @@ class Manager:
             if free is not None and free < float(s.get("min_free_gb") or 0):
                 raise DiskLow()
             ydl.params["outtmpl"]["default"] = os.path.join(folder.replace("%", "%%"), file_name_template(s, job.section))
-            info = ydl.process_ie_result(info, download=True)
-            if info:
-                rd = info.get("requested_downloads") or []
-                if rd and rd[-1].get("filepath"):
-                    job.filepath = rd[-1]["filepath"]
+            if job.section:
+                span = self._prepare_part(job, s, mode, info, folder)
+                if not span:
+                    return info
+            tag = f"[{info.get('id')}]" + (f" (part {self._part_tag(job.section)})" if job.section else "")
+            before = {n for n in os.listdir(folder) if tag in n}
+            if mode == "audio" and any(n.endswith((tag + ".mp4", tag + ".webm", tag + ".mkv")) for n in before):
+                ydl.params["keepvideo"] = True       # the video is already saved here: take its sound, but keep it
+            ydl.params["part_probe"] = bool(job.section and not info.get("duration"))
+            try:
+                info = ydl.process_ie_result(info, download=True)
+                if info:
+                    rd = info.get("requested_downloads") or []
+                    if rd and rd[-1].get("filepath"):
+                        job.filepath = rd[-1]["filepath"]
+                if job.section:
+                    # never call a part finished unless the final file really plays to its end
+                    job.stage = "Checking the file..."
+                    if not job.filepath or not partget.complete(
+                            job.filepath, ydl.params.get("part_length") or span, ("audio",) if mode == "audio" else ("video",)):
+                        raise partget.PartError(partget.INCOMPLETE)
+            except BaseException:
+                if job.section:                      # a part starts over next time: leave no pieces behind
+                    for n in os.listdir(folder):
+                        if tag in n and n not in before:
+                            try:
+                                os.remove(os.path.join(folder, n))
+                            except OSError:
+                                pass
+                raise
         return info
+
+    @staticmethod
+    def _part_tag(section):
+        return re.sub(r"[^0-9.-]", ".", section)
+
+    def _prepare_part(self, job, s, mode, info, folder):
+        """Length in seconds of the part to download, or None when a good copy is already there.
+        A broken earlier copy of the same part is removed, so it is downloaded again."""
+        a, b = partget.section_range(job.section)
+        dur = float(info.get("duration") or 0)
+        if dur and a >= dur:
+            raise partget.PartError(partget.TOO_LATE)
+        span = (min(b, dur) if dur else b) - a
+        tag = f"[{info.get('id')}] (part {self._part_tag(job.section)})."
+        want = (s.get("audio_format") or "mp3") if mode == "audio" else (s.get("video_container") or "mp4")
+        for n in os.listdir(folder):
+            stem, ext = os.path.splitext(n)
+            if not (stem + ".").endswith(tag) or ext.lower() != "." + want:
+                continue
+            p = os.path.join(folder, n)
+            if partget.complete(p, span, ("audio",) if mode == "audio" else ("video",)):
+                job.filepath, job.percent = p, 100
+                job.status, job.stage = "skipped", "Already exists"
+                return None
+            os.remove(p)
+        return span
 
     def _split_playlist(self, job, s, info):
         """The link is a whole channel or playlist: queue its videos one by one, so each is tracked, skipped when

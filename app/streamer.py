@@ -203,10 +203,27 @@ def _client():
     return s
 
 
+class Limiter:
+    """Shared speed limit (bytes per second) for several feeds."""
+
+    def __init__(self, rate):
+        self.rate, self.lock, self.free_at = float(rate), threading.Lock(), 0.0
+
+    def wait(self, n, stop):
+        with self.lock:
+            now = time.time()
+            self.free_at = max(self.free_at, now) + n / self.rate
+            delay = self.free_at - now
+        if delay > 0.05:
+            stop.wait(delay)
+
+
 class Feed:
     """Reads bytes [start, end] of an online file in range pieces, with up to ~12 MB read ahead."""
 
-    def __init__(self, url, headers, start=0, end=None):
+    def __init__(self, url, headers, start=0, end=None, proxy=None, limit=None):
+        self.proxies = {"http": proxy, "https": proxy} if proxy else None
+        self.limit = limit
         self.url, self.headers, self.start, self.end = url, dict(headers or {}), start, end
         self.q = queue.Queue(maxsize=48)              # 48 x 256 KB
         self.stop, self.ready = threading.Event(), threading.Event()
@@ -236,7 +253,7 @@ class Feed:
                     hi = min(hi, self.end)
                 try:
                     r = _client().get(self.url, headers={**self.headers, "Range": f"bytes={pos}-{hi}"},
-                                      stream=True, timeout=(10, 30))
+                                      stream=True, timeout=(10, 30), proxies=self.proxies)
                 except Exception:
                     tries += 1
                     if tries > 4:
@@ -265,6 +282,8 @@ class Feed:
                             if not self._put(data):
                                 return
                             pos += len(data)
+                            if self.limit:
+                                self.limit.wait(len(data), self.stop)
                     except Exception:
                         tries += 1          # connection dropped: carry on from where it stopped
                         if tries > 4:
@@ -308,10 +327,10 @@ def parse_range(h):
     return int(m.group(1)), (int(m.group(2)) if m.group(2) else None)
 
 
-def open_feed(url, headers, range_header):
+def open_feed(url, headers, range_header, proxy=None, limit=None):
     """Start a Feed for an HTTP Range request. Returns (feed, status, response headers) or raises IOError."""
     start, end = parse_range(range_header)
-    f = Feed(url, headers, start, end)
+    f = Feed(url, headers, start, end, proxy, limit)
     f.ready.wait(45)
     if f.error or not f.ready.is_set() or f.status == 0:
         f.close()
@@ -344,9 +363,11 @@ class _RelayHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            f, status, hdrs = open_feed(src[0], src[1], self.headers.get("Range"))
-        except Exception:
-            self.send_error(502)
+            f, status, hdrs = open_feed(src["url"], src["headers"], self.headers.get("Range"), src["proxy"], src["limit"])
+        except Exception as ex:
+            src["error"] = str(ex)
+            # refused for good (expired address): say so at once; anything else is worth another try by ffmpeg
+            self.send_error(403 if str(ex).startswith("HTTP 4") else 502)
             return
         try:
             self.send_response(status)
@@ -356,8 +377,13 @@ class _RelayHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.close_connection = True
             self.end_headers()
+            sent = 0
             for data in f:
                 self.wfile.write(data)
+                sent += len(data)
+            src["error"] = f.error
+            if "Content-Length" in hdrs and sent < int(hdrs["Content-Length"]):
+                self.close_connection = True     # cut short: close, so ffmpeg reconnects instead of waiting forever
         except Exception:
             self.close_connection = True
         finally:
@@ -369,7 +395,7 @@ class _RelayServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = False
 
 
-def relay_url(url, headers):
+def relay_url(url, headers, proxy=None, limit=None):
     """A 127.0.0.1 address that serves `url` quickly (range pieces) for ffmpeg; the token is random."""
     with _lock:
         if _relay["srv"] is None:
@@ -377,11 +403,20 @@ def relay_url(url, headers):
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             _relay.update(srv=srv, port=srv.server_address[1])
         tok = uuid.uuid4().hex
-        _relay["map"][tok] = (url, dict(headers or {}))
+        _relay["map"][tok] = {"url": url, "headers": dict(headers or {}), "proxy": proxy, "limit": limit, "error": None}
         if len(_relay["map"]) > 400:      # drop the oldest
             for k in list(_relay["map"])[:200]:
                 _relay["map"].pop(k, None)
     return f"http://127.0.0.1:{_relay['port']}/{tok}"
+
+
+def relay_error(u):
+    """Why the video site stopped answering for this relay address (None = no problem)."""
+    return (_relay["map"].get(u.rsplit("/", 1)[-1]) or {}).get("error")
+
+
+def relay_forget(u):
+    _relay["map"].pop(u.rsplit("/", 1)[-1], None)
 
 
 # --------------------------------------------------------------------------- online streaming (no download)

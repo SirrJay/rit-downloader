@@ -78,7 +78,7 @@ Videos, Channels & people, Playlists, Paste a link, Many links and Software & fi
 - **Download hours.** Download only during set hours, such as cheap night-time data.
 - **When finished.** Optionally put the computer to sleep or shut it down. You get 2 minutes to cancel, and the option resets after each use.
 - **Notifications** when downloads finish, via the tray or menu-bar icon.
-- **Part of a video.** Open a video's quality list and set "Only from … to …" to keep, for example, just the sermon.
+- **Part of a video.** Open a video's quality list and set "Only from … to …" to keep, for example, just the sermon. It works for video and audio, shows its progress, and every part is checked to its last second before it is marked as completed.
 - **Even out the volume** of audio downloads, which helps with live-recorded sermons.
 - **Proxy** support, plus a search box and filter in Downloads.
 - **Skip short clips** when getting new videos from a channel (Library).

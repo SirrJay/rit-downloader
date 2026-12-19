@@ -635,5 +635,8 @@
 "Stopped": "Imesimamishwa",
 "Waiting for the live stream to end": "Inasubiri matangazo ya moja kwa moja yaishe",
 "Listing the videos...": "Inaorodhesha video...",
-"Added its videos to the list": "Video zake zimeongezwa kwenye orodha"
+"Added its videos to the list": "Video zake zimeongezwa kwenye orodha",
+"The video site stopped sending this part before it was complete. The app will try again automatically.": "Tovuti ya video iliacha kutuma sehemu hii kabla haijakamilika. Programu itajaribu tena yenyewe.",
+"Checking the file...": "Inakagua faili...",
+"The chosen part starts after the end of this video.": "Sehemu uliyochagua inaanza baada ya mwisho wa video hii."
 }
