@@ -743,6 +743,7 @@ def _exit():
     try:
         E.manager.flush()
         streamer.stop_all()
+        browserctl.shutdown()
     finally:
         os._exit(0)
 
@@ -750,6 +751,7 @@ def _exit():
 def _restart():
     time.sleep(0.6)
     E.manager.flush()          # the new copy reads the list when it starts
+    browserctl.shutdown()      # ...and must be able to open the browser profile again
     cmd = [sys.executable] if paths.FROZEN else [sys.executable, os.path.abspath(__file__)]
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(cmd + ["--no-browser", "--wait-port", "--resume-jobs"], creationflags=flags, close_fds=True)

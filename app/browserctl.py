@@ -24,6 +24,80 @@ NOWINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PROFILE = os.path.join(paths.DATA, "web")
 _lock = threading.RLock()
 _procs = {}            # "window" / "headless" -> (Popen, port)
+_last_use = [0.0]      # the invisible browser closes by itself after IDLE seconds without use
+IDLE = 90
+_job = [None]
+
+
+def _tie_to_app(proc):
+    """Windows: put the invisible browser in a job that closes it when the app ends, even after a crash."""
+    if not paths.IS_WIN:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not _job[0]:
+            class BASIC(ctypes.Structure):
+                _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                            ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                            ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+            class IO(ctypes.Structure):
+                _fields_ = [(n, ctypes.c_uint64) for n in "abcdef"]
+
+            class EXT(ctypes.Structure):
+                _fields_ = [("basic", BASIC), ("io", IO), ("p", ctypes.c_size_t), ("j", ctypes.c_size_t),
+                            ("pp", ctypes.c_size_t), ("pj", ctypes.c_size_t)]
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            job = k32.CreateJobObjectW(None, None)
+            info = EXT()
+            info.basic.LimitFlags = 0x2000                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info))
+            _job[0] = job
+        k32.AssignProcessToJobObject(wintypes.HANDLE(_job[0]), wintypes.HANDLE(int(proc._handle)))
+    except Exception:
+        pass
+
+
+def _close_stale():
+    """An invisible browser left over from an earlier run still holds the profile: close it first."""
+    try:
+        with open(os.path.join(PROFILE, "DevToolsActivePort"), encoding="utf-8") as f:
+            port = int(f.readline().strip())
+    except (OSError, ValueError):
+        return
+    if any(p[1] == port for p in _procs.values()):
+        return
+    try:
+        ver = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1).read())
+    except Exception:
+        return
+    if "headless" in (ver.get("User-Agent") or "").lower():
+        try:
+            _cdp(port, "Browser.close", {})
+            time.sleep(1)
+        except Exception:
+            pass
+
+
+def _watch_idle():
+    while True:
+        time.sleep(15)
+        with _lock:
+            if not _alive("headless"):
+                return
+            if time.time() - _last_use[0] > IDLE and not _alive("window"):
+                stop_headless()
+                return
+
+
+def shutdown():
+    """The app is closing: the invisible browser goes with it (a visible sign-in window stays open)."""
+    try:
+        stop_headless()
+    except Exception:
+        pass
 
 
 def browser_path():
@@ -60,6 +134,7 @@ def _launch(kind, urls=(), app_url=None):
     if not exe:
         raise RuntimeError("No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.")
     os.makedirs(PROFILE, exist_ok=True)
+    _close_stale()
     port = _free_port()
     args = [exe, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}", "--remote-allow-origins=http://127.0.0.1",
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebarV2",
@@ -76,6 +151,10 @@ def _launch(kind, urls=(), app_url=None):
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1).read()
             _procs[kind] = (proc, port)
+            if kind == "headless":
+                _tie_to_app(proc)
+                _last_use[0] = time.time()
+                threading.Thread(target=_watch_idle, daemon=True).start()
             return port
         except Exception:
             if proc.poll() is not None:
@@ -88,6 +167,7 @@ def _launch(kind, urls=(), app_url=None):
 def _port():
     """DevTools port of the running profile (visible window first), starting it invisibly if needed."""
     with _lock:
+        _last_use[0] = time.time()
         for k in ("window", "headless"):
             p = _alive(k)
             if p:
@@ -194,14 +274,7 @@ def all_cookies(max_age=20):
         port = _port()
         cookies = _cdp(port, "Storage.getCookies", {}).get("cookies") or []
         _cache.update(at=time.time(), cookies=cookies)
-        if not _alive("window"):
-            threading.Timer(60, _idle_stop).start()
         return cookies
-
-
-def _idle_stop():
-    if time.time() - _cache["at"] > 50:
-        stop_headless()
 
 
 def profile_exists():
