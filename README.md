@@ -10,7 +10,7 @@ Search YouTube (and other sites), load every video a person or channel has publi
 ## Tools: convert, compress, resize
 - **Convert** many videos, songs and pictures at once, to one or several formats (MP4, MKV, WebM, MOV, AVI, GIF, MP3, M4A, AAC, Opus, OGG, FLAC, WAV, JPG, PNG, WebP, AVIF, BMP, TIFF, ICO). When the new format can hold the original streams, they are copied unchanged: no quality is lost and it takes seconds. Otherwise the quality can't be told from the original (H.264 CRF 17, VP9, AAC 256 kb/s), or it is lossless (FLAC, WAV, PNG).
 - **Compress to a size** you choose, such as 16 MB for WhatsApp or 25 MB for email, or to a share of the original size. Videos use two-pass encoding and are checked to really fit. Sound gets the exact bitrate. Pictures keep the highest quality that fits. Other files are zipped.
-- **Resize pictures** by percentage, width, height, to fit or fill a box, or to an exact size, with presets for posts, stories and thumbnails. Lanczos resizing keeps them sharp, with their colours and photo details.
+- **Resize pictures** by percentage, width, height, to fit or fill a box, or to an exact size, with presets for posts, stories and thumbnails. Lanczos resizing keeps them sharp, with their colours and photo details. iPhone photos (HEIC) work, and animated GIFs keep moving.
 - **Take out the sound** of videos, copied unchanged when possible.
 - Drop files on the Tools tab, choose them, or pick from your downloads. Originals are never changed. Results get their own names, next to the original or in a folder you choose.
 
@@ -18,6 +18,10 @@ Search YouTube (and other sites), load every video a person or channel has publi
 - The **Accounts** tab has a tab for YouTube, Facebook, Instagram, TikTok, X, Threads, WhatsApp, Snapchat and Vimeo, each with its logo and whether you are signed in.
 - **Sign in** opens the site in the app's own private browser window (Edge, Chrome or Brave). You type your password on the site itself. Rit Downloader never sees it, and your usual browser is not touched.
 - Videos you can see when signed in (private, members-only, age-restricted) then download without any extra steps. Turn this off with **Use these sign-ins for downloads**. **Sign out** removes the sign-in from the app.
+
+## Fixed in 1.9.1
+- **Accounts:** "The browser could not be started" no longer happens. It came when the app was opened from the installer's last page: Edge restarted itself and was left running hidden. A browser left over from earlier is now reused or closed, and closes with the app even after a crash. **Sign out** now really signs you out of that one site.
+- **Tools:** each tool has its own description, and the drop area says which files that tool takes. HEIC photos, resizing animated GIFs, WebM to MP4 (now plays on every phone and TV) and AAC output are fixed.
 
 ## More in 1.9
 - **Part of a video from a link:** in **Paste a link**, fill in **from** and **to** to download only that part, as video or audio. Leave them empty for the whole video.

@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "An ɗaure a cikin fayil ɗin ZIP",
 "Sound copied without re-encoding (no quality lost)": "An kwafa sauti ba tare da sake ɓoyewa ba (babu ingancin da ya ɓace)",
 "Picture copied without re-encoding (no quality lost)": "An kwafa hoto ba tare da sake ɓoyewa ba (babu ingancin da ya ɓace)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Wannan hanyar cikakkiyar tasha ce ko jerin waƙoƙi. Buɗe ta a Bincika (Liƙa hanya) ka zaɓi bidiyoyin da kake so, don kada a sauke abin da ba ka zaɓa ba."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Wannan hanyar cikakkiyar tasha ce ko jerin waƙoƙi. Buɗe ta a Bincika (Liƙa hanya) ka zaɓi bidiyoyin da kake so, don kada a sauke abin da ba ka zaɓa ba.",
+"Change the format of videos, songs and pictures": "Canza tsarin bidiyo, waƙoƙi da hotuna",
+"Make files smaller, to the exact size you need": "Rage girman fayiloli, zuwa daidai girman da kake buƙata",
+"Make pictures bigger or smaller, still sharp": "Ƙara ko rage girman hotuna, su kasance a bayyane",
+"Save the sound of videos as audio files": "Ajiye sautin bidiyo a matsayin fayilolin sauti",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Rufe tagogin shiga na Rit Downloader, sannan sake gwadawa. Idan har yanzu ya kasa, sake kunna Rit Downloader.",
+"Try again": "Sake gwadawa",
+"Opening...": "Ana buɗewa...",
+"Drop videos, songs or pictures to convert": "Saka bidiyo, waƙoƙi ko hotuna da za a canza",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF da sauransu. Duk yawan da kake so.",
+"Drop the files you want to make smaller": "Saka fayilolin da kake son ragewa",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "Bidiyo, waƙoƙi, hotuna, takardu ko kowace fayil. Duk yawan da kake so.",
+"Drop the pictures you want to resize": "Saka hotunan da kake son canza girmansu",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP da TIFF. GIF masu motsi suna ci gaba da motsi.",
+"Drop the videos to take the sound from": "Saka bidiyon da kake son ɗaukar sautinsu",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI da sauran bidiyo, ko waƙoƙi don ajiyewa a wani tsari.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "Ba a sami Chrome, Edge ko Brave a wannan kwamfuta ba. Shigar da ɗaya daga cikinsu don amfani da Asusun.",
+"The browser could not be started.": "Ba a iya fara burauza ba."
 }

@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "Imefungwa kwenye faili ya ZIP",
 "Sound copied without re-encoding (no quality lost)": "Sauti imenakiliwa bila kusimba upya (hakuna ubora uliopotea)",
 "Picture copied without re-encoding (no quality lost)": "Picha imenakiliwa bila kusimba upya (hakuna ubora uliopotea)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Kiungo hiki ni chaneli au orodha nzima. Kifungue katika Vinjari (Bandika kiungo) na uchague video unazotaka, ili kisipakuliwe chochote ambacho hukuchagua."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Kiungo hiki ni chaneli au orodha nzima. Kifungue katika Vinjari (Bandika kiungo) na uchague video unazotaka, ili kisipakuliwe chochote ambacho hukuchagua.",
+"Change the format of videos, songs and pictures": "Badilisha muundo wa video, nyimbo na picha",
+"Make files smaller, to the exact size you need": "Punguza ukubwa wa faili, hadi ukubwa kamili unaohitaji",
+"Make pictures bigger or smaller, still sharp": "Kuza au punguza picha, zikibaki wazi",
+"Save the sound of videos as audio files": "Hifadhi sauti ya video kama faili za sauti",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Funga madirisha ya kuingia ya Rit Downloader, kisha jaribu tena. Ikishindwa tena, washa upya Rit Downloader.",
+"Try again": "Jaribu tena",
+"Opening...": "Inafungua...",
+"Drop videos, songs or pictures to convert": "Weka hapa video, nyimbo au picha za kubadilisha",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF na zaidi. Nyingi kadri upendavyo.",
+"Drop the files you want to make smaller": "Weka hapa faili unazotaka kupunguza",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "Video, nyimbo, picha, nyaraka au faili nyingine yoyote. Nyingi kadri upendavyo.",
+"Drop the pictures you want to resize": "Weka hapa picha unazotaka kubadilisha ukubwa",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP na TIFF. GIF zinazosonga zinaendelea kusonga.",
+"Drop the videos to take the sound from": "Weka hapa video unazotaka kuchukua sauti yake",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI na video nyingine, au nyimbo za kuhifadhi katika muundo mwingine.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "Hakuna Chrome, Edge wala Brave iliyopatikana kwenye kompyuta hii. Sakinisha mojawapo ili kutumia Akaunti.",
+"The browser could not be started.": "Kivinjari hakikuweza kuanzishwa."
 }

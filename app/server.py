@@ -11,6 +11,10 @@ import time
 import urllib.request
 import webbrowser
 
+# Started from the installer's last page, Windows passes a compatibility setting down to every program the app opens.
+# Edge then restarts itself to drop it, which looked like "the browser could not be started". Nothing here needs it.
+os.environ.pop("__COMPAT_LAYER", None)
+
 HOST, PORT = "127.0.0.1", int(os.environ.get("RIT_PORT") or 8765)
 APP_URL = f"http://{HOST}:{PORT}/"
 
@@ -685,7 +689,7 @@ def accounts():
     if seen != (E.settings.get().get("accounts_seen") or []):
         E.settings.update({"accounts_seen": seen})
     return jsonify(status=st, sites={k: {"name": v[0], "url": v[1]} for k, v in browserctl.SITES.items()},
-                   browser=bool(browserctl.browser_path()), used=seen)
+                   browser=bool(browserctl.browser_path()), used=seen, error=browserctl.last_error[0])
 
 
 @app.post("/api/accounts/open")
@@ -705,7 +709,10 @@ def accounts_signout():
     site = (request.get_json() or {}).get("site")
     if site not in browserctl.SITES:
         abort(400)
-    browserctl.sign_out(site)
+    try:
+        browserctl.sign_out(site)
+    except Exception as ex:
+        return jsonify(error=str(ex)), 400
     E.settings.update({"accounts_seen": [k for k in E.settings.get().get("accounts_seen") or [] if k != site]})
     return jsonify(ok=True)
 

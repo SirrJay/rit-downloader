@@ -97,6 +97,7 @@ def js_keys():
     keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', tsrc)
     for block in ("HELP", "TIPS", "ST"):
         keys += re.findall(r':\s*"([^"]+)"', re.search(r"const " + block + r" = \{(.*?)\};", tsrc, re.S).group(1))
+    keys += re.findall(r'"([^"]+)"', re.search(r"const DROP = \{(.*?)\};", tsrc, re.S).group(1))
     return keys
 
 
@@ -116,8 +117,9 @@ SAME_IN_ALL_TOOLS = {"MOV", "FLAC", "WAV", "360p", "MB", "8 MB", "10 MB", "50 MB
 
 
 def tools_keys():
-    """Stages, notes and errors of app/tools.py (plain strings only; numbers inside f-strings stay English)."""
-    src = open(os.path.join(ROOT, "app", "tools.py"), encoding="utf-8").read()
+    """Stages, notes and errors of app/tools.py and app/browserctl.py (plain strings only; numbers inside f-strings
+    stay English)."""
+    src = "\n".join(open(os.path.join(ROOT, "app", f), encoding="utf-8").read() for f in ("tools.py", "browserctl.py"))
     keys = []
     for line in src.splitlines():
         if any(x in line for x in (".stage", ".note", "RuntimeError(", "stage=")):

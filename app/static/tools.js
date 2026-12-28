@@ -12,6 +12,13 @@ const Tools = (() => {
     resize: "Make pictures bigger or smaller without losing sharpness. Many at once.",
     audio: "Save the sound of videos as audio files, in the best quality.",
   };
+  const NAME = { convert: "🔄 Convert", compress: "🗜 Compress to a size", resize: "🖼 Resize pictures", audio: "🎵 Take out the sound" };
+  const DROP = {          // what each tool takes, said in the drop area
+    convert: ["Drop videos, songs or pictures to convert", "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like."],
+    compress: ["Drop the files you want to make smaller", "Videos, songs, pictures, documents or any other file. As many as you like."],
+    resize: ["Drop the pictures you want to resize", "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving."],
+    audio: ["Drop the videos to take the sound from", "MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format."],
+  };
   const fmtB = (b) => fmtBytes(b) || "0 B";
 
   // ------------------------------------------------------------------ the file list
@@ -62,9 +69,12 @@ const Tools = (() => {
   // ------------------------------------------------------------------ options
   function setMode(m) {
     T.mode = m;
-    $$("#tlMode button").forEach((b) => b.classList.toggle("on", b.dataset.tm === m));
+    $$("#tlMode button").forEach((b) => { b.classList.toggle("on", b.dataset.tm === m); b.setAttribute("aria-selected", b.dataset.tm === m); });
     ["convert", "compress", "resize", "audio"].forEach((k) => $("#tlOpt" + k[0].toUpperCase() + k.slice(1)).classList.toggle("hidden", k !== m));
+    $("#tlOptTitle").textContent = t(NAME[m]);
     $("#tlHelp").textContent = t(HELP[m]);
+    $("#tlDropTitle").textContent = t(DROP[m][0]);
+    $("#tlDropSub").textContent = t(DROP[m][1]);
     renderFiles();
   }
   function rzMode() {
@@ -206,10 +216,10 @@ const Tools = (() => {
     snapchat: "Spotlight and public stories, and stories from friends.",
     vimeo: "Private and paid Vimeo videos you have access to.",
   };
-  const A = { st: {}, sites: {}, browser: true, used: [], tab: "all", t: null };
+  const A = { st: {}, sites: {}, browser: true, used: [], tab: "all", t: null, error: "" };
   async function loadAccounts() {
     clearTimeout(A.t);
-    try { const r = await api("accounts"); Object.assign(A, { st: r.status, sites: r.sites, browser: r.browser, used: r.used }); } catch { /* locked */ }
+    try { const r = await api("accounts"); Object.assign(A, { st: r.status, sites: r.sites, browser: r.browser, used: r.used, error: r.error || "" }); } catch { /* locked */ }
     renderAccounts();
     if (T.view === "accounts") A.t = setTimeout(loadAccounts, 8000);
   }
@@ -222,8 +232,10 @@ const Tools = (() => {
       + keys.map((k) => `<button class="acc-tab${A.tab === k ? " on" : ""}" data-acc="${k}" title="${esc(A.sites[k].name)} · ${esc(stateText(k))}">
         <span class="acc-logo">${LOGO[k] || ""}</span><span>${esc(A.sites[k].name)}</span><i class="dot${A.st[k] ? " on" : ""}"></i></button>`).join("");
     const p = $("#accPanel");
+    const problem = A.error && A.browser ? `<div class="acc-err"><span>⚠ ${esc(t(A.error))} ${esc(t("Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader."))}</span>
+        <button class="btn sm" data-aretry>${esc(t("Try again"))}</button></div>` : "";
     if (A.tab === "all" || !A.sites[A.tab]) {
-      p.innerHTML = `<div class="acc-grid">${keys.map((k) => `<div class="acc-card${A.st[k] ? " on" : ""}" data-acc="${k}">
+      p.innerHTML = problem + `<div class="acc-grid">${keys.map((k) => `<div class="acc-card${A.st[k] ? " on" : ""}" data-acc="${k}">
           <span class="acc-logo big">${LOGO[k] || ""}</span><b>${esc(A.sites[k].name)}</b>
           <span class="acc-state">${esc(stateText(k))}</span>
           <button class="btn sm${A.st[k] ? "" : " primary"}" data-ao="${k}">${esc(A.st[k] ? t("Open") : t("Sign in"))}</button></div>`).join("")}</div>
@@ -231,7 +243,7 @@ const Tools = (() => {
       return;
     }
     const k = A.tab, s = A.sites[k];
-    p.innerHTML = `<div class="acc-one">
+    p.innerHTML = problem + `<div class="acc-one">
         <span class="acc-logo huge">${LOGO[k] || ""}</span>
         <div class="acc-txt"><h2>${esc(s.name)}</h2>
           <div class="acc-state${A.st[k] ? " on" : ""}">● ${esc(stateText(k))}</div>
@@ -246,17 +258,25 @@ const Tools = (() => {
   $("#accTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-acc]"); if (b) { A.tab = b.dataset.acc; renderAccounts(); } });
   $("#accPanel").addEventListener("click", async (e) => {
     const o = e.target.closest("[data-ao]"), so = e.target.closest("[data-aso]"), c = e.target.closest(".acc-card");
+    if (e.target.closest("[data-aretry]")) { A.error = ""; renderAccounts(); return loadAccounts(); }
     if (o) {
       o.disabled = true;
-      try { await api("accounts/open", { site: o.dataset.ao }); toast(t("{name} is opening in its own window.", { name: A.sites[o.dataset.ao].name }), "ok"); }
-      catch (x) { toast(x.message, "bad"); }
-      setTimeout(() => { o.disabled = false; }, 2500);
+      const old = o.textContent;
+      o.textContent = t("Opening...");
+      try {
+        await api("accounts/open", { site: o.dataset.ao });
+        toast(t("{name} is opening in its own window.", { name: A.sites[o.dataset.ao].name }), "ok");
+        A.error = "";
+      } catch (x) { toast(t(x.message), "bad"); }
+      setTimeout(() => { o.disabled = false; o.textContent = old; }, 1500);
+      setTimeout(loadAccounts, 4000);
       return;
     }
     if (so) {
       if (!confirmInline(t("Sign out of {name} in Rit Downloader?", { name: A.sites[so.dataset.aso].name }))) return;
-      await api("accounts/signout", { site: so.dataset.aso }).catch((x) => toast(x.message, "bad"));
-      toast(t("Signed out"), "ok"); return loadAccounts();
+      try { await api("accounts/signout", { site: so.dataset.aso }); toast(t("Signed out"), "ok"); }
+      catch (x) { toast(t(x.message), "bad"); }
+      return loadAccounts();
     }
     if (c) { A.tab = c.dataset.acc; renderAccounts(); }
   });

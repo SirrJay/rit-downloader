@@ -833,5 +833,22 @@
 "Packed into a ZIP file": "已打包为 ZIP 文件",
 "Sound copied without re-encoding (no quality lost)": "声音未重新编码直接复制（没有质量损失）",
 "Picture copied without re-encoding (no quality lost)": "画面未重新编码直接复制（没有质量损失）",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "这个链接是整个频道或播放列表。请在“浏览”（粘贴链接）中打开它并选择想要的视频，这样就不会下载你没有选择的内容。"
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "这个链接是整个频道或播放列表。请在“浏览”（粘贴链接）中打开它并选择想要的视频，这样就不会下载你没有选择的内容。",
+"Change the format of videos, songs and pictures": "更改视频、歌曲和图片的格式",
+"Make files smaller, to the exact size you need": "把文件压缩到你需要的确切大小",
+"Make pictures bigger or smaller, still sharp": "放大或缩小图片，依然清晰",
+"Save the sound of videos as audio files": "把视频的声音保存为音频文件",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "请关闭 Rit Downloader 的所有登录窗口，然后重试。如果仍然失败，请重新启动 Rit Downloader。",
+"Try again": "重试",
+"Opening...": "正在打开...",
+"Drop videos, songs or pictures to convert": "拖入要转换的视频、歌曲或图片",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4、MKV、MOV、WebM、AVI、MP3、WAV、FLAC、JPG、PNG、HEIC、GIF 等。数量不限。",
+"Drop the files you want to make smaller": "拖入要压缩的文件",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "视频、歌曲、图片、文档或任何其他文件。数量不限。",
+"Drop the pictures you want to resize": "拖入要调整大小的图片",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG、PNG、WebP、AVIF、HEIC（iPhone）、GIF、BMP 和 TIFF。动图依然会动。",
+"Drop the videos to take the sound from": "拖入要提取声音的视频",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4、MKV、MOV、WebM、AVI 等视频，或要另存为其他格式的歌曲。",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "这台电脑上没有找到 Chrome、Edge 或 Brave。请安装其中一个以使用账户。",
+"The browser could not be started.": "无法启动浏览器。"
 }

@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "Упаковано в ZIP-файл",
 "Sound copied without re-encoding (no quality lost)": "Звук скопирован без перекодирования (качество не потеряно)",
 "Picture copied without re-encoding (no quality lost)": "Изображение скопировано без перекодирования (качество не потеряно)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Эта ссылка ведёт на целый канал или плейлист. Откройте её в Обзоре (Вставить ссылку) и выберите нужные видео, чтобы не скачалось ничего, что вы не выбирали."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Эта ссылка ведёт на целый канал или плейлист. Откройте её в Обзоре (Вставить ссылку) и выберите нужные видео, чтобы не скачалось ничего, что вы не выбирали.",
+"Change the format of videos, songs and pictures": "Изменить формат видео, песен и изображений",
+"Make files smaller, to the exact size you need": "Уменьшить файлы до нужного вам размера",
+"Make pictures bigger or smaller, still sharp": "Увеличить или уменьшить изображения без потери чёткости",
+"Save the sound of videos as audio files": "Сохранить звук из видео в аудиофайлы",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Закройте окна входа Rit Downloader и попробуйте снова. Если не получится, перезапустите Rit Downloader.",
+"Try again": "Попробовать снова",
+"Opening...": "Открывается...",
+"Drop videos, songs or pictures to convert": "Перетащите видео, песни или изображения для конвертации",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF и другие. Сколько угодно.",
+"Drop the files you want to make smaller": "Перетащите файлы, которые нужно уменьшить",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "Видео, песни, изображения, документы или любые другие файлы. Сколько угодно.",
+"Drop the pictures you want to resize": "Перетащите изображения, размер которых нужно изменить",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP и TIFF. Анимированные GIF остаются анимированными.",
+"Drop the videos to take the sound from": "Перетащите видео, из которых нужно взять звук",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI и другие видео, или песни для сохранения в другом формате.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "На этом компьютере не найден Chrome, Edge или Brave. Установите один из них, чтобы пользоваться аккаунтами.",
+"The browser could not be started.": "Не удалось запустить браузер."
 }

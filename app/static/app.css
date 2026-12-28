@@ -565,10 +565,19 @@ b.matchtag { position: static; padding: 0 5px; }
 
 /* ---------- 1.9: Tools */
 .tools-wrap, .acc-wrap { display: flex; flex-direction: column; gap: 14px; max-width: 1180px; margin: 0 auto; }
-.tl-head { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-.tl-head .seg { flex-wrap: wrap; align-self: flex-start; }
-.tl-head .seg button { padding: 7px 14px; font-size: 13.5px; }
-.tl-head p { margin: 0; }
+.tl-head { padding: 10px; }
+.tl-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tl-mode { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); color: var(--text); font: inherit; cursor: pointer; }
+.tl-mode b { font-size: 14px; }
+.tl-mode small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.tl-mode:hover { border-color: var(--accent); }
+.tl-mode.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface2)); box-shadow: inset 0 0 0 1px var(--accent); }
+.tl-mode.on small { color: var(--text); opacity: .85; }
+@media (max-width: 900px) { .tl-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tl-opthead { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.tl-opthead h3 { margin: 0; font-size: 15px; }
+.tl-opthead p { margin: 0; }
 .tl-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); gap: 14px; align-items: start; }
 .tl-files, .tl-opts, .tl-jobs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .tl-drop { border: 2px dashed var(--border); border-radius: 12px; padding: 22px 14px; display: flex; flex-direction: column; align-items: center;
@@ -636,6 +645,8 @@ body.dropping .tl-drop { border-color: var(--accent); }
 .acc-state { font-size: 12px; color: var(--muted); }
 .acc-card.on .acc-state, .acc-state.on { color: var(--ok); font-weight: 600; }
 .acc-one { display: flex; gap: 24px; align-items: flex-start; }
+.acc-err { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; margin-bottom: 14px;
+  border: 1px solid var(--bad); border-radius: 10px; background: color-mix(in srgb, var(--bad) 12%, transparent); font-size: 13.5px; }
 .acc-txt { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
 .acc-txt p { margin: 0; }
 @media (max-width: 760px) { .acc-head { grid-template-columns: 1fr; } .acc-one { flex-direction: column; } }

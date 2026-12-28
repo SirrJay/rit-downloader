@@ -22,21 +22,32 @@ import paths
 
 NOWINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PROFILE = os.path.join(paths.DATA, "web")
+RECORD = os.path.join(paths.DATA, "web-browser.json")     # port + process of the browser this app started last
 _lock = threading.RLock()
-_procs = {}            # "window" / "headless" -> (Popen, port)
+_procs = {}            # "window" / "headless" -> {"proc": Popen or None, "port": int, "pid": int or None}
 _last_use = [0.0]      # the invisible browser closes by itself after IDLE seconds without use
 IDLE = 90
+START_WAIT = 45        # a first start on a slow computer, or Edge restarting itself, can take a while
 _job = [None]
 
 
-def _tie_to_app(proc):
+def _clean_env():
+    env = dict(os.environ)
+    env.pop("__COMPAT_LAYER", None)       # makes Edge restart itself (the app was opened from the installer)
+    return env
+
+
+# --------------------------------------------------------------------------- processes
+def _tie_to_app(pid):
     """Windows: put the invisible browser in a job that closes it when the app ends, even after a crash."""
-    if not paths.IS_WIN:
+    if not paths.IS_WIN or not pid:
         return
     try:
         import ctypes
         from ctypes import wintypes
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.OpenProcess.restype = wintypes.HANDLE
         if not _job[0]:
             class BASIC(ctypes.Structure):
                 _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
@@ -49,36 +60,201 @@ def _tie_to_app(proc):
             class EXT(ctypes.Structure):
                 _fields_ = [("basic", BASIC), ("io", IO), ("p", ctypes.c_size_t), ("j", ctypes.c_size_t),
                             ("pp", ctypes.c_size_t), ("pj", ctypes.c_size_t)]
-            k32.CreateJobObjectW.restype = wintypes.HANDLE
             job = k32.CreateJobObjectW(None, None)
             info = EXT()
             info.basic.LimitFlags = 0x2000                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info))
             _job[0] = job
-        k32.AssignProcessToJobObject(wintypes.HANDLE(_job[0]), wintypes.HANDLE(int(proc._handle)))
+        h = k32.OpenProcess(0x0101, False, int(pid))            # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        if h:
+            k32.AssignProcessToJobObject(wintypes.HANDLE(_job[0]), wintypes.HANDLE(h))
+            k32.CloseHandle(wintypes.HANDLE(h))
     except Exception:
         pass
 
 
-def _close_stale():
-    """An invisible browser left over from an earlier run still holds the profile: close it first."""
+def _pid_alive(pid):
+    if not pid:
+        return False
+    if paths.IS_WIN:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32")
+        k32.OpenProcess.restype = ctypes.c_void_p
+        h = k32.OpenProcess(0x00100000, False, int(pid))        # SYNCHRONIZE
+        if not h:
+            return False
+        try:
+            return k32.WaitForSingleObject(ctypes.c_void_p(h), 0) == 0x102   # WAIT_TIMEOUT: still running
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(h))
     try:
-        with open(os.path.join(PROFILE, "DevToolsActivePort"), encoding="utf-8") as f:
-            port = int(f.readline().strip())
-    except (OSError, ValueError):
-        return
-    if any(p[1] == port for p in _procs.values()):
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def _kill(pid):
+    if not pid:
         return
     try:
-        ver = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1).read())
+        if paths.IS_WIN:
+            subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, timeout=15,
+                           creationflags=NOWINDOW)
+        else:
+            import signal
+            os.kill(int(pid), signal.SIGTERM)
     except Exception:
-        return
-    if "headless" in (ver.get("User-Agent") or "").lower():
+        pass
+
+
+def _answers(port, timeout=0.8):
+    """/json/version of the browser on this DevTools port, or None."""
+    if not port:
+        return None
+    try:
+        return json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=timeout).read())
+    except Exception:
+        return None
+
+
+def _is_headless(ver):
+    return "headless" in ((ver or {}).get("User-Agent") or "").lower()
+
+
+def _browser_pid(port):
+    """Process id of the browser behind a DevTools port (Edge may have restarted itself as a new process)."""
+    try:
+        for p in _cdp(port, "SystemInfo.getProcessInfo", {}).get("processInfo") or []:
+            if p.get("type") == "browser" and p.get("id"):
+                return int(p["id"])
+    except Exception:
+        pass
+    for pid, prt, _ in _scan():
+        if prt == port:
+            return pid
+    return None
+
+
+def _profile_in_use():
+    if paths.IS_WIN:
+        lf = os.path.join(PROFILE, "lockfile")
+        if not os.path.exists(lf):
+            return False
+        try:
+            open(lf, "rb").close()
+            return False
+        except OSError:
+            return True
+    return os.path.lexists(os.path.join(PROFILE, "SingletonLock"))
+
+
+def _scan():
+    """Main browser processes that use the app profile: [(pid, DevTools port or None, headless?)]."""
+    import re
+    exe = browser_path()
+    if not exe:
+        return []
+    prof = os.path.normcase(os.path.abspath(PROFILE)).rstrip("\\/")
+    try:
+        if paths.IS_WIN:
+            name = os.path.basename(exe).replace("'", "")
+            ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name='%s'\" | "
+                  "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }" % name)
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
+                                 timeout=25, creationflags=NOWINDOW, encoding="utf-8", errors="replace").stdout
+        else:
+            out = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, timeout=15,
+                                 encoding="utf-8", errors="replace").stdout
+    except Exception:
+        return []
+    found = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        pid, _, cl = line.partition("\t") if paths.IS_WIN else line.partition(" ")
+        if not pid.isdigit() or "--type=" in cl:
+            continue
+        m = re.search(r'--user-data-dir="?([^"]+?)"?(?:\s--|\s*$)', cl)
+        if not m or os.path.normcase(os.path.abspath(m.group(1).strip())).rstrip("\\/") != prof:
+            continue
+        port = re.search(r"--remote-debugging-port=(\d+)", cl)
+        found.append((int(pid), int(port.group(1)) if port else None, "--headless" in cl))
+    return found
+
+
+def _remember(port, pid):
+    try:
+        with open(RECORD, "w", encoding="utf-8") as f:
+            json.dump({"port": port, "pid": pid}, f)
+    except OSError:
+        pass
+
+
+def _forget():
+    try:
+        os.remove(RECORD)
+    except OSError:
+        pass
+
+
+def _running():
+    """The browser that holds the app profile right now, if any: (pid, port or None, headless?)."""
+    try:
+        with open(RECORD, encoding="utf-8") as f:
+            r = json.load(f)
+        ver = _answers(r.get("port"))
+        if ver:
+            return r.get("pid"), r["port"], _is_headless(ver)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if not _profile_in_use():
+        return None
+    for pid, port, headless in _scan():
+        ver = _answers(port)
+        return pid, (port if ver else None), (_is_headless(ver) if ver else headless)
+    return None
+
+
+def _end(pid, port):
+    """Close a browser of the app profile: politely first, then by force."""
+    if port and _answers(port):
         try:
             _cdp(port, "Browser.close", {})
-            time.sleep(1)
         except Exception:
             pass
+    end = time.time() + 8
+    while time.time() < end and ((pid and _pid_alive(pid)) or (port and _answers(port, 0.4))):
+        time.sleep(0.25)
+    if pid and _pid_alive(pid):
+        _kill(pid)
+    end = time.time() + 5                  # the profile is only free once every part of the browser has gone
+    while time.time() < end and _profile_in_use():
+        time.sleep(0.25)
+    _forget()
+
+
+def _adopt(kind, pid, port):
+    _procs[kind] = {"proc": None, "port": port, "pid": pid}
+    if kind == "headless":
+        _tie_to_app(pid)
+        _last_use[0] = time.time()
+        threading.Thread(target=_watch_idle, daemon=True).start()
+
+
+def _take_over(kind, url=None):
+    """A browser already holds the profile (left from an earlier run, or Edge restarted itself): use it if it fits,
+    otherwise close it so a new one can start. Returns its DevTools port when it is used."""
+    found = _running()
+    if not found:
+        return None
+    pid, port, headless = found
+    if port and (kind == "headless" or not headless):
+        _adopt("headless" if headless else "window", pid, port)
+        if kind == "window" and url:
+            _cdp(port, "Target.createTarget", {"url": url, "newWindow": True})
+        return port
+    _end(pid, port)
+    return None
 
 
 def _watch_idle():
@@ -125,42 +301,56 @@ def _free_port():
 
 def _alive(kind):
     p = _procs.get(kind)
-    return p if p and p[0].poll() is None else None
+    if not p:
+        return None
+    if (p["proc"] is not None and p["proc"].poll() is None) or _answers(p["port"], 0.5):
+        return p
+    _procs.pop(kind, None)
+    return None
 
 
-def _launch(kind, urls=(), app_url=None):
+def _launch(kind, app_url=None):
     """Start the browser with the app profile. kind: 'window' (visible) or 'headless'. Returns the DevTools port."""
     exe = browser_path()
     if not exe:
         raise RuntimeError("No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.")
     os.makedirs(PROFILE, exist_ok=True)
-    _close_stale()
+    port = _take_over(kind, app_url)
+    if port:
+        return port
     port = _free_port()
     args = [exe, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}", "--remote-allow-origins=http://127.0.0.1",
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebarV2",
             "--disable-sync", "--password-store=basic" if not paths.IS_WIN else "--disable-background-mode"]
     if kind == "headless":
         args += ["--headless=new", "--mute-audio", "--window-size=1280,900", "about:blank"]
-    elif app_url:
-        args += [f"--app={app_url}", "--window-size=1200,860"]
     else:
-        args += list(urls)
+        args += [f"--app={app_url}" if app_url else "about:blank", "--window-size=1200,860"]
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=NOWINDOW)
-    for _ in range(100):
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1).read()
-            _procs[kind] = (proc, port)
-            if kind == "headless":
-                _tie_to_app(proc)
-                _last_use[0] = time.time()
-                threading.Thread(target=_watch_idle, daemon=True).start()
+                            creationflags=NOWINDOW, env=_clean_env())
+    end, gone = time.time() + START_WAIT, None
+    while time.time() < end:
+        if _answers(port, 1):
+            # Edge may have handed over to a new process of itself: track whichever one owns the port
+            pid = proc.pid if proc.poll() is None else _browser_pid(port)
+            _adopt(kind, pid, port)
+            if proc.poll() is None:
+                _procs[kind]["proc"] = proc
+            _remember(port, pid)
             return port
-        except Exception:
-            if proc.poll() is not None:
+        if proc.poll() is not None:
+            gone = gone or time.time()
+            if time.time() - gone > 10:       # it never came up: another copy took the request, or it crashed
+                port2 = _take_over(kind)
+                if port2:
+                    return port2
                 break
-            time.sleep(0.15)
-    proc.kill()
+        time.sleep(0.2)
+    if proc.poll() is None:
+        proc.kill()
+    for pid, prt, _ in _scan():           # never leave a half-started browser holding the profile
+        if prt == port:
+            _kill(pid)
     raise RuntimeError("The browser could not be started.")
 
 
@@ -171,7 +361,7 @@ def _port():
         for k in ("window", "headless"):
             p = _alive(k)
             if p:
-                return p[1]
+                return p["port"]
         return _launch("headless")
 
 
@@ -179,14 +369,7 @@ def stop_headless():
     with _lock:
         p = _alive("headless")
         if p:
-            try:
-                _cdp(p[1], "Browser.close", {})
-            except Exception:
-                pass
-            try:
-                p[0].wait(5)
-            except Exception:
-                p[0].kill()
+            _end(p["pid"], p["port"])
         _procs.pop("headless", None)
 
 
@@ -249,16 +432,18 @@ SITES = {   # id: (name, start page, cookie domain, cookie that means "signed in
     "vimeo": ("Vimeo", "https://vimeo.com/", "vimeo.com", ("vimeo",)),
 }
 _cache = {"at": 0, "cookies": []}
+last_error = [""]      # why the sign-in status could not be read (shown on the Accounts page)
 
 
 def open_site(site):
     """Open a site in its own window of the app profile (the window shares the profile's sign-ins)."""
     url = SITES[site][1] if site in SITES else site
     with _lock:
-        if _alive("window"):
-            port = _procs["window"][1]
+        w = _alive("window")
+        if w:
             try:
-                _cdp(port, "Target.createTarget", {"url": url, "newWindow": True})
+                _cdp(w["port"], "Target.createTarget", {"url": url, "newWindow": True})
+                _cache["at"] = 0
                 return
             except Exception:
                 pass
@@ -287,7 +472,9 @@ def status():
         return {k: False for k in SITES}
     try:
         cookies = all_cookies()
-    except Exception:
+        last_error[0] = ""
+    except Exception as ex:
+        last_error[0] = str(ex) or "The browser could not be started."
         return {k: False for k in SITES}
     out = {}
     for k, (_, _, dom, names) in SITES.items():
@@ -300,9 +487,15 @@ def sign_out(site):
     _, _, dom, _ = SITES[site]
     with _lock:
         port = _port()
+        gone = []
         for c in all_cookies(0):
-            if c.get("domain", "").lstrip(".").endswith(dom):
-                _cdp(port, "Network.deleteCookies", {"name": c["name"], "domain": c["domain"], "path": c.get("path", "/")})
+            if c.get("domain", "").lstrip(".").endswith(dom):     # a cookie that expired long ago is removed at once
+                x = {k: c[k] for k in ("name", "domain", "path", "secure", "httpOnly", "sameSite", "partitionKey",
+                                       "sourceScheme", "priority") if k in c}
+                x.update(value="", expires=1)
+                gone.append(x)
+        if gone:
+            _cdp(port, "Storage.setCookies", {"cookies": gone})
         origin = "/".join(SITES[site][1].split("/")[:3])
         try:        # sites such as WhatsApp keep the sign-in in their own storage, not in cookies
             _cdp(port, "Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "all"})

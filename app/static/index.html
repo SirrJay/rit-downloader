@@ -425,20 +425,19 @@
 <section id="view-tools" class="view">
   <div class="tools-wrap">
     <div class="card tl-head">
-      <div class="seg" id="tlMode">
-        <button data-tm="convert" class="on">🔄 Convert</button>
-        <button data-tm="compress">🗜 Compress to a size</button>
-        <button data-tm="resize">🖼 Resize pictures</button>
-        <button data-tm="audio">🎵 Take out the sound</button>
+      <div class="tl-modes" id="tlMode" role="tablist">
+        <button data-tm="convert" class="tl-mode on" role="tab"><b>🔄 Convert</b><small>Change the format of videos, songs and pictures</small></button>
+        <button data-tm="compress" class="tl-mode" role="tab"><b>🗜 Compress to a size</b><small>Make files smaller, to the exact size you need</small></button>
+        <button data-tm="resize" class="tl-mode" role="tab"><b>🖼 Resize pictures</b><small>Make pictures bigger or smaller, still sharp</small></button>
+        <button data-tm="audio" class="tl-mode" role="tab"><b>🎵 Take out the sound</b><small>Save the sound of videos as audio files</small></button>
       </div>
-      <p class="muted small" id="tlHelp" data-no-i18n></p>
     </div>
     <div class="tl-grid">
       <div class="card tl-files">
         <div class="tl-drop" id="tlDrop">
           <div class="tl-dropicon">⇪</div>
-          <b>Drop files here</b>
-          <span class="muted small">Videos, songs, pictures or any other files. As many as you like.</span>
+          <b id="tlDropTitle" data-no-i18n></b>
+          <span class="muted small" id="tlDropSub" data-no-i18n></span>
           <div class="inline">
             <button class="btn primary" id="tlChoose">Choose files</button>
             <button class="btn" id="tlFromLib" title="Pick from the videos and songs you downloaded">From my downloads</button>
@@ -450,6 +449,7 @@
       </div>
 
       <div class="card tl-opts">
+        <div class="tl-opthead"><h3 id="tlOptTitle" data-no-i18n></h3><p class="muted small" id="tlHelp" data-no-i18n></p></div>
         <div id="tlOptConvert" class="tl-opt">
           <h4>Videos to</h4>
           <div class="chips tl-fmts" data-group="video" data-no-i18n>

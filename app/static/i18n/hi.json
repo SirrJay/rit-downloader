@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "ZIP फ़ाइल में पैक किया गया",
 "Sound copied without re-encoding (no quality lost)": "आवाज़ बिना दोबारा एन्कोड किए कॉपी की गई (गुणवत्ता नहीं घटी)",
 "Picture copied without re-encoding (no quality lost)": "तस्वीर बिना दोबारा एन्कोड किए कॉपी की गई (गुणवत्ता नहीं घटी)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "यह लिंक एक पूरा चैनल या प्लेलिस्ट है। इसे ब्राउज़ (लिंक चिपकाएँ) में खोलें और अपने चाहे वीडियो चुनें, ताकि बिना आपकी पसंद के कुछ डाउनलोड न हो।"
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "यह लिंक एक पूरा चैनल या प्लेलिस्ट है। इसे ब्राउज़ (लिंक चिपकाएँ) में खोलें और अपने चाहे वीडियो चुनें, ताकि बिना आपकी पसंद के कुछ डाउनलोड न हो।",
+"Change the format of videos, songs and pictures": "वीडियो, गानों और तस्वीरों का फ़ॉर्मेट बदलें",
+"Make files smaller, to the exact size you need": "फ़ाइलें छोटी करें, ठीक उतने आकार तक जितना आपको चाहिए",
+"Make pictures bigger or smaller, still sharp": "तस्वीरें बड़ी या छोटी करें, फिर भी साफ़",
+"Save the sound of videos as audio files": "वीडियो की आवाज़ को ऑडियो फ़ाइल के रूप में सहेजें",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Rit Downloader की सभी साइन-इन विंडो बंद करें, फिर दोबारा कोशिश करें। अगर फिर भी न हो, तो Rit Downloader को फिर से शुरू करें।",
+"Try again": "दोबारा कोशिश करें",
+"Opening...": "खुल रहा है...",
+"Drop videos, songs or pictures to convert": "बदलने के लिए वीडियो, गाने या तस्वीरें यहाँ छोड़ें",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF और भी। जितनी चाहें।",
+"Drop the files you want to make smaller": "जिन फ़ाइलों को छोटा करना है, उन्हें यहाँ छोड़ें",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "वीडियो, गाने, तस्वीरें, दस्तावेज़ या कोई भी अन्य फ़ाइल। जितनी चाहें।",
+"Drop the pictures you want to resize": "जिन तस्वीरों का आकार बदलना है, उन्हें यहाँ छोड़ें",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP और TIFF। चलती GIF चलती रहती हैं।",
+"Drop the videos to take the sound from": "जिन वीडियो की आवाज़ लेनी है, उन्हें यहाँ छोड़ें",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI और अन्य वीडियो, या दूसरे फ़ॉर्मेट में सहेजने के लिए गाने।",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "इस कंप्यूटर पर Chrome, Edge या Brave नहीं मिला। खाते इस्तेमाल करने के लिए इनमें से एक इंस्टॉल करें।",
+"The browser could not be started.": "ब्राउज़र शुरू नहीं हो सका।"
 }

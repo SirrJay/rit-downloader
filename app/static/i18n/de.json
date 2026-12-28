@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "In eine ZIP-Datei gepackt",
 "Sound copied without re-encoding (no quality lost)": "Ton ohne Neukodierung kopiert (kein Qualitätsverlust)",
 "Picture copied without re-encoding (no quality lost)": "Bild ohne Neukodierung kopiert (kein Qualitätsverlust)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Dieser Link ist ein ganzer Kanal oder eine ganze Playlist. Öffne ihn unter Durchsuchen (Link einfügen) und wähle die gewünschten Videos, damit nichts heruntergeladen wird, das du nicht gewählt hast."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Dieser Link ist ein ganzer Kanal oder eine ganze Playlist. Öffne ihn unter Durchsuchen (Link einfügen) und wähle die gewünschten Videos, damit nichts heruntergeladen wird, das du nicht gewählt hast.",
+"Change the format of videos, songs and pictures": "Format von Videos, Liedern und Bildern ändern",
+"Make files smaller, to the exact size you need": "Dateien verkleinern, genau auf die gewünschte Größe",
+"Make pictures bigger or smaller, still sharp": "Bilder vergrößern oder verkleinern, weiterhin scharf",
+"Save the sound of videos as audio files": "Den Ton von Videos als Audiodateien speichern",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Schließen Sie alle Anmeldefenster von Rit Downloader und versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, starten Sie Rit Downloader neu.",
+"Try again": "Erneut versuchen",
+"Opening...": "Wird geöffnet...",
+"Drop videos, songs or pictures to convert": "Videos, Lieder oder Bilder zum Umwandeln hier ablegen",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF und mehr. So viele Sie möchten.",
+"Drop the files you want to make smaller": "Die Dateien zum Verkleinern hier ablegen",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "Videos, Lieder, Bilder, Dokumente oder jede andere Datei. So viele Sie möchten.",
+"Drop the pictures you want to resize": "Die Bilder zum Ändern der Größe hier ablegen",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP und TIFF. Animierte GIFs bleiben animiert.",
+"Drop the videos to take the sound from": "Die Videos ablegen, deren Ton Sie möchten",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI und andere Videos, oder Lieder zum Speichern in einem anderen Format.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "Auf diesem Computer wurde weder Chrome noch Edge noch Brave gefunden. Installieren Sie einen davon, um Konten zu nutzen.",
+"The browser could not be started.": "Der Browser konnte nicht gestartet werden."
 }

@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "Dikemas ke file ZIP",
 "Sound copied without re-encoding (no quality lost)": "Suara disalin tanpa enkode ulang (kualitas tidak berkurang)",
 "Picture copied without re-encoding (no quality lost)": "Gambar disalin tanpa enkode ulang (kualitas tidak berkurang)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Tautan ini adalah satu kanal atau playlist utuh. Buka di Jelajahi (Tempel tautan) dan pilih video yang Anda mau, agar tidak ada yang terunduh tanpa pilihan Anda."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Tautan ini adalah satu kanal atau playlist utuh. Buka di Jelajahi (Tempel tautan) dan pilih video yang Anda mau, agar tidak ada yang terunduh tanpa pilihan Anda.",
+"Change the format of videos, songs and pictures": "Ubah format video, lagu, dan gambar",
+"Make files smaller, to the exact size you need": "Perkecil file, sampai ukuran persis yang Anda perlukan",
+"Make pictures bigger or smaller, still sharp": "Perbesar atau perkecil gambar, tetap tajam",
+"Save the sound of videos as audio files": "Simpan suara video sebagai file audio",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Tutup jendela masuk Rit Downloader, lalu coba lagi. Jika masih gagal, mulai ulang Rit Downloader.",
+"Try again": "Coba lagi",
+"Opening...": "Membuka...",
+"Drop videos, songs or pictures to convert": "Letakkan video, lagu, atau gambar untuk dikonversi",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF, dan lainnya. Sebanyak yang Anda mau.",
+"Drop the files you want to make smaller": "Letakkan file yang ingin diperkecil",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "Video, lagu, gambar, dokumen, atau file apa pun. Sebanyak yang Anda mau.",
+"Drop the pictures you want to resize": "Letakkan gambar yang ingin diubah ukurannya",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP, dan TIFF. GIF animasi tetap bergerak.",
+"Drop the videos to take the sound from": "Letakkan video yang ingin diambil suaranya",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI, dan video lainnya, atau lagu untuk disimpan dalam format lain.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "Chrome, Edge, atau Brave tidak ditemukan di komputer ini. Pasang salah satunya untuk memakai Akun.",
+"The browser could not be started.": "Browser tidak dapat dijalankan."
 }

@@ -36,9 +36,9 @@ AUDIO_TARGETS = ["mp3", "m4a", "aac", "opus", "ogg", "flac", "wav"]
 IMAGE_TARGETS = ["jpg", "png", "webp", "avif", "bmp", "tiff", "gif", "ico"]
 
 # which codecs each container can hold as they are (copied without re-encoding)
-CAN_HOLD_V = {"mp4": {"h264", "hevc", "av1", "mpeg4", "vp9"}, "mov": {"h264", "hevc", "prores", "mpeg4", "mjpeg"},
+CAN_HOLD_V = {"mp4": {"h264", "hevc", "mpeg4"}, "mov": {"h264", "hevc", "prores", "mpeg4", "mjpeg"},
               "mkv": None, "webm": {"vp8", "vp9", "av1"}, "avi": {"h264", "mpeg4", "mjpeg", "msmpeg4v3", "mpeg2video"}}
-CAN_HOLD_A = {"mp4": {"aac", "mp3", "alac", "ac3", "eac3", "opus", "flac"}, "mov": {"aac", "mp3", "alac", "pcm_s16le", "pcm_s24le"},
+CAN_HOLD_A = {"mp4": {"aac", "mp3", "alac", "ac3", "eac3"}, "mov": {"aac", "mp3", "alac", "pcm_s16le", "pcm_s24le"},
               "mkv": None, "webm": {"opus", "vorbis"}, "avi": {"mp3", "ac3", "pcm_s16le"}}
 AUDIO_CODEC = {"mp3": "mp3", "m4a": "aac", "aac": "aac", "opus": "opus", "ogg": "vorbis", "flac": "flac", "wav": "pcm_s16le"}
 
@@ -327,7 +327,7 @@ def convert_media(job, k):
     length = info["duration"]
     v, a = info["v"], info["a"]
     q = job.opts.get("quality") or "best"
-    job.dest = _dest(job, "m4a" if t == "aac" else t)
+    job.dest = _dest(job, t)
     if t in AUDIO_TARGETS:
         if not a:
             raise RuntimeError("This file has no sound.")
@@ -338,9 +338,9 @@ def convert_media(job, k):
             job.note = "Copied without re-encoding (no quality lost)"
         else:
             args += _audio_args(t, a, q)
-        if t == "m4a" or t == "aac":
+        if t == "m4a":
             args += ["-movflags", "+faststart"]
-        _ffmpeg(job, args + ["-f", {"m4a": "ipod", "aac": "ipod", "ogg": "ogg", "opus": "opus"}.get(t, t), job.dest], length)
+        _ffmpeg(job, args + ["-f", {"m4a": "ipod", "aac": "adts", "ogg": "ogg", "opus": "opus"}.get(t, t), job.dest], length)
         return
     if t == "gif":
         if not v:
@@ -577,21 +577,38 @@ def resize_image(job):
             size = (W, H)
     else:
         raise RuntimeError("Choose the new size.")
-    if mode == "fill":
-        from PIL import ImageOps
-        out = ImageOps.fit(im, size, Image.LANCZOS)               # fills the frame; the edges that stick out are cut
-    else:
-        out = im.resize(size, Image.LANCZOS, reducing_gap=3.0)
-    if size[0] < w0 and o.get("sharpen", True):
-        from PIL import ImageFilter
-        out = out.filter(ImageFilter.UnsharpMask(radius=0.6, percent=40, threshold=2))   # keeps small pictures crisp
+    sharpen = size[0] < w0 and o.get("sharpen", True)
+
+    def one(frame):
+        # palette pictures (most GIFs, some PNGs) are resized in full colour, or smooth resizing is not possible
+        if frame.mode not in ("RGB", "RGBA", "L", "LA", "I;16", "I", "F"):
+            frame = frame.convert("RGBA" if frame.mode in ("P", "PA") or "transparency" in frame.info else "RGB")
+        if mode == "fill":
+            from PIL import ImageOps
+            out = ImageOps.fit(frame, size, Image.LANCZOS)        # fills the frame; the edges that stick out are cut
+        else:
+            out = frame.resize(size, Image.LANCZOS, reducing_gap=3.0)
+        if sharpen and out.mode in ("RGB", "RGBA", "L"):
+            from PIL import ImageFilter
+            out = out.filter(ImageFilter.UnsharpMask(radius=0.6, percent=40, threshold=2))   # keeps small pictures crisp
+        return out
     ext = (o.get("target") or "").lower() or job.src.rsplit(".", 1)[-1].lower()
     ext = {"jpeg": "jpg", "jfif": "jpg", "tif": "tiff", "heic": "jpg", "heif": "jpg"}.get(ext, ext)
     if ext not in IMAGE_TARGETS:
         ext = "png"
     job.dest = _dest(job, ext)
     job.stage = "Resizing..."
-    _save_image(out, job.dest, ext, info, quality=95, lossless=_lossless_src(info, job.src))
+    if info["animated"] and ext in ("gif", "webp"):         # every frame of an animation, so it still moves
+        from PIL import ImageSequence
+        frames, durs = [], []
+        for fr in ImageSequence.Iterator(im):
+            frames.append(one(fr.copy()))
+            durs.append(fr.info.get("duration", im.info.get("duration", 100)))
+        extra = {"lossless": True} if ext == "webp" else {"disposal": 2}
+        frames[0].save(job.dest, "GIF" if ext == "gif" else "WEBP", save_all=True, append_images=frames[1:],
+                       duration=durs, loop=im.info.get("loop", 0), **extra)
+    else:
+        _save_image(one(im), job.dest, ext, info, quality=95, lossless=_lossless_src(info, job.src))
     job.note = f"{w0}×{h0} → {size[0]}×{size[1]}"
 
 

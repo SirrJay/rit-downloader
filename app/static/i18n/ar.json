@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "جُمع في ملف ZIP",
 "Sound copied without re-encoding (no quality lost)": "نُسخ الصوت دون إعادة ترميز (لم تُفقد أي جودة)",
 "Picture copied without re-encoding (no quality lost)": "نُسخت الصورة دون إعادة ترميز (لم تُفقد أي جودة)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "هذا الرابط قناة أو قائمة تشغيل كاملة. افتحه في التصفح (لصق رابط) واختر الفيديوهات التي تريدها، حتى لا يُنزَّل شيء لم تختره."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "هذا الرابط قناة أو قائمة تشغيل كاملة. افتحه في التصفح (لصق رابط) واختر الفيديوهات التي تريدها، حتى لا يُنزَّل شيء لم تختره.",
+"Change the format of videos, songs and pictures": "غيّر صيغة مقاطع الفيديو والأغاني والصور",
+"Make files smaller, to the exact size you need": "صغّر الملفات إلى الحجم الذي تحتاجه بالضبط",
+"Make pictures bigger or smaller, still sharp": "كبّر الصور أو صغّرها مع بقائها واضحة",
+"Save the sound of videos as audio files": "احفظ صوت مقاطع الفيديو كملفات صوتية",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "أغلق نوافذ تسجيل الدخول في Rit Downloader ثم حاول مرة أخرى. إذا استمر الفشل، أعد تشغيل Rit Downloader.",
+"Try again": "حاول مرة أخرى",
+"Opening...": "جارٍ الفتح...",
+"Drop videos, songs or pictures to convert": "أفلت مقاطع فيديو أو أغاني أو صورًا لتحويلها",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4 وMKV وMOV وWebM وAVI وMP3 وWAV وFLAC وJPG وPNG وHEIC وGIF وغيرها. بالعدد الذي تريده.",
+"Drop the files you want to make smaller": "أفلت الملفات التي تريد تصغيرها",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "مقاطع فيديو أو أغانٍ أو صور أو مستندات أو أي ملف آخر. بالعدد الذي تريده.",
+"Drop the pictures you want to resize": "أفلت الصور التي تريد تغيير حجمها",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG وPNG وWebP وAVIF وHEIC (آيفون) وGIF وBMP وTIFF. صور GIF المتحركة تبقى متحركة.",
+"Drop the videos to take the sound from": "أفلت مقاطع الفيديو التي تريد أخذ صوتها",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4 وMKV وMOV وWebM وAVI ومقاطع فيديو أخرى، أو أغانٍ لحفظها بصيغة أخرى.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "لم يُعثر على Chrome أو Edge أو Brave في هذا الكمبيوتر. ثبّت أحدها لاستخدام الحسابات.",
+"The browser could not be started.": "تعذّر تشغيل المتصفح."
 }

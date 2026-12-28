@@ -830,5 +830,22 @@
 "Packed into a ZIP file": "A ti dì í sínú fáìlì ZIP",
 "Sound copied without re-encoding (no quality lost)": "A da ohùn kọ láìsí àtúnṣe kóòdù (kò sí dídára tó sọnù)",
 "Picture copied without re-encoding (no quality lost)": "A da àwòrán kọ láìsí àtúnṣe kóòdù (kò sí dídára tó sọnù)",
-"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Ìjápọ̀ yìí jẹ́ odindi ikanni tàbí àkójọ orin. Ṣí i nínú Ṣàwárí (Lẹ ìjápọ̀) kí o sì yan àwọn fídíò tí o fẹ́, kí a má bàa gba ohun tí o kò yàn sílẹ̀."
+"This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, so nothing is downloaded that you did not choose.": "Ìjápọ̀ yìí jẹ́ odindi ikanni tàbí àkójọ orin. Ṣí i nínú Ṣàwárí (Lẹ ìjápọ̀) kí o sì yan àwọn fídíò tí o fẹ́, kí a má bàa gba ohun tí o kò yàn sílẹ̀.",
+"Change the format of videos, songs and pictures": "Yí ọ̀nà fáìlì fídíò, orin àti àwòrán padà",
+"Make files smaller, to the exact size you need": "Dín fáìlì kù, sí ìwọ̀n gangan tí o fẹ́",
+"Make pictures bigger or smaller, still sharp": "Mú àwòrán tóbi tàbí kéré sí i, kí ó ṣì mọ́ kedere",
+"Save the sound of videos as audio files": "Fi ohùn fídíò pamọ́ gẹ́gẹ́ bí fáìlì ohùn",
+"Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader.": "Pa àwọn fèrèsé ìwọlé Rit Downloader dé, lẹ́yìn náà gbìyànjú lẹ́ẹ̀kan sí i. Tí kò bá ṣì ṣiṣẹ́, tún Rit Downloader bẹ̀rẹ̀.",
+"Try again": "Gbìyànjú lẹ́ẹ̀kan sí i",
+"Opening...": "Ó ń ṣí...",
+"Drop videos, songs or pictures to convert": "Ju fídíò, orin tàbí àwòrán sí ibí láti yí padà",
+"MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like.": "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF àti àwọn mìíràn. Iye tí o bá fẹ́.",
+"Drop the files you want to make smaller": "Ju àwọn fáìlì tí o fẹ́ dín kù sí ibí",
+"Videos, songs, pictures, documents or any other file. As many as you like.": "Fídíò, orin, àwòrán, ìwé tàbí fáìlì mìíràn èyíkéyìí. Iye tí o bá fẹ́.",
+"Drop the pictures you want to resize": "Ju àwọn àwòrán tí o fẹ́ yí ìwọ̀n wọn padà sí ibí",
+"JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving.": "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP àti TIFF. Àwọn GIF tí ń gbé ṣì ń gbé.",
+"Drop the videos to take the sound from": "Ju àwọn fídíò tí o fẹ́ mú ohùn wọn sí ibí",
+"MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format.": "MP4, MKV, MOV, WebM, AVI àti àwọn fídíò mìíràn, tàbí orin láti fi pamọ́ ní ọ̀nà mìíràn.",
+"No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.": "A kò rí Chrome, Edge tàbí Brave lórí kọ̀ǹpútà yìí. Fi ọ̀kan nínú wọn sórí ẹ̀rọ láti lo Àwọn àkọọ́lẹ̀.",
+"The browser could not be started.": "Kò ṣeé ṣe láti bẹ̀rẹ̀ aṣàwákiri náà."
 }
