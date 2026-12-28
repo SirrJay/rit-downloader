@@ -142,8 +142,15 @@ function showView(v) {
   if (v === "settings") refreshSystem();
   if (v === "library") loadLibrary();
   if (typeof Player !== "undefined") Player.onView(v);
+  if (typeof Tools !== "undefined") Tools.onView(v);
 }
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) showView(b.dataset.view); });
+// A button clicked with the mouse does not keep the keyboard focus, so pressing Enter or Space later
+// (for example to pause the player) can never click it again and start a download nobody asked for.
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("button, .chip");
+  if (b && e.detail > 0) setTimeout(() => b.blur(), 0);
+});
 
 /* ---------------------------------------------------------------- search */
 const PLACEHOLDER = {
@@ -153,16 +160,17 @@ const PLACEHOLDER = {
   url: "Paste a link to a channel, playlist or video from YouTube, Facebook, TikTok...",
   software: "Paste a software download link or a program's download page (any website)",
   links: "Paste your links here, one per line or mixed with other text",
+  picture: "",
 };
 /* Each Browse tab (Videos, Channels, Playlists, Paste a link, Software & files) keeps its OWN search text,
    results, filters, Back history and scroll position. A search keeps loading into its own tab even while you
    look at another tab. */
 const TAB_FIELDS = ["req", "entries", "byId", "sel", "shown", "browseId", "since", "loading", "title", "group", "history",
-  "lastIdx", "renderedCount", "channel", "links"];
+  "lastIdx", "renderedCount", "channel", "links", "picture"];
 S.tabs = {};
 function freshTab() {
   return { req: null, entries: [], byId: new Map(), sel: new Set(), shown: [], browseId: null, since: 0, loading: false,
-    title: "", group: "", history: [], lastIdx: null, renderedCount: 0, channel: null, links: null,
+    title: "", group: "", history: [], lastIdx: null, renderedCount: 0, channel: null, links: null, picture: null,
     q: "", filter: "", dur: "", sort: "", hide: false, status: "", loadingText: "", scroll: 0 };
 }
 function stashTab(k) {
@@ -195,17 +203,19 @@ function setKind(k, focus = true) {
   if (S.kindReady && k !== S.kind) { stashTab(S.kind); S.kind = k; restoreTab(k); }
   S.kind = k; S.kindReady = true;
   $$("#kindSeg button").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
-  $("#q").placeholder = t(PLACEHOLDER[k]);
+  $("#q").placeholder = t(PLACEHOLDER[k] || PLACEHOLDER.search);
   $("#urlOpts").classList.toggle("hidden", k !== "url");
+  $("#picPanel").classList.toggle("hidden", k !== "picture");
   $("#softPicks").classList.toggle("hidden", k !== "software");
   $("#linksPanel").classList.toggle("hidden", k !== "links");
-  $("#searchRow").classList.toggle("hidden", k === "links");
+  $("#searchRow").classList.toggle("hidden", k === "links" || k === "picture");
   $("#platform").disabled = k !== "search";
   if (k !== "search") $("#platform").value = "youtube";
   $("#limit").disabled = k === "url" || k === "software";
   $("#platform").classList.toggle("hidden", k === "url" || k === "software");
   $("#limit").classList.toggle("hidden", k === "url" || k === "software");
   $("#go").textContent = k === "url" || k === "software" ? t("Load") : t("Search");
+  if (k === "picture") { Picture.show(); return; }
   if (focus) $(k === "links" ? "#linksText" : "#q").focus();
 }
 $("#kindSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setKind(b.dataset.kind); });
@@ -218,7 +228,75 @@ $("#softPicks").addEventListener("click", (e) => {
 $("#heroSoft").addEventListener("click", () => { setKind("software"); window.scrollTo(0, 0); });
 $("#heroPlayer").addEventListener("click", () => showView("player"));
 
-function urlTabs() { return $$("#urlOpts input:checked").map((i) => i.value); }
+function urlTabs() { return $$("#urlOpts input[type=checkbox]:checked").map((i) => i.value); }
+$("#urlPartClear").addEventListener("click", () => { $("#urlFrom").value = ""; $("#urlTo").value = ""; markPart(); });
+function markPart() { $(".urlpart").classList.toggle("on", !!($("#urlFrom").value.trim() || $("#urlTo").value.trim())); }
+["#urlFrom", "#urlTo"].forEach((s) => $(s).addEventListener("input", markPart));
+
+/* ---------------------------------------------------------------- search by picture
+   Drop, paste or choose a screenshot or photo of a video. The app reads the words in it (on this computer),
+   searches for them, and puts first the videos whose picture matches. Google Lens only on request. */
+const Picture = (() => {
+  let tok = null, url = null, auto = "";
+  const box = () => (S.kind === "picture" ? S : S.tabs.picture);
+  async function take(file) {
+    if (!file || !/^image\//.test(file.type || "")) { toast(t("Choose a picture (PNG, JPG, WebP...)."), "bad"); return; }
+    if (file.size > 40 * 2 ** 20) { toast(t("Choose a picture (up to 40 MB)."), "bad"); return; }
+    showView("browse"); if (S.kind !== "picture") setKind("picture");
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(file);
+    $("#picPreview").src = url; $("#picPreview").classList.remove("hidden"); $("#picEmpty").classList.add("hidden");
+    $("#picQuery").value = ""; auto = ""; $("#picText").classList.add("hidden");
+    tok = null; buttons();
+    try {
+      const r = await fetch("/api/picture?name=" + encodeURIComponent(file.name || "picture.png"),
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      tok = j.token;
+    } catch (e) { toast(t(e.message), "bad"); return; }
+    buttons(); search();
+  }
+  function search() {
+    if (!tok) return;
+    const q = $("#picQuery").value.trim();
+    startBrowse({ kind: "picture", image: tok, platform: $("#picPlatform").value, limit: 30, query: q && q !== auto ? q : "" }, false);
+  }
+  function buttons() { ["#picGo", "#picLens", "#picClear"].forEach((s) => { $(s).disabled = !tok; }); }
+  function show() {
+    const b = box(), p = b && b.picture;
+    if (p && p.image === tok) {
+      if (!$("#picQuery").value.trim() || $("#picQuery").value.trim() === auto) $("#picQuery").value = p.query || "";
+      auto = p.query || "";
+      const words = (p.text || []).filter(Boolean);
+      $("#picText").classList.toggle("hidden", !words.length && !(p.links || []).length);
+      $("#picText").innerHTML = (words.length ? `<b>${esc(t("Text found in the picture:"))}</b> ${words.slice(0, 14).map((w) => `<span class="chip pick" data-w="${esc(w)}">${esc(w)}</span>`).join("")}` : "")
+        + ((p.links || []).length ? `<div><b>${esc(t("Links found:"))}</b> ${p.links.map((l) => esc(l)).join(" · ")}</div>` : "");
+    }
+    buttons();
+  }
+  function clear() {
+    tok = null; auto = ""; if (url) URL.revokeObjectURL(url); url = null;
+    $("#picPreview").classList.add("hidden"); $("#picPreview").removeAttribute("src"); $("#picEmpty").classList.remove("hidden");
+    $("#picQuery").value = ""; $("#picText").classList.add("hidden"); buttons();
+  }
+  $("#picChoose").addEventListener("click", (e) => { e.stopPropagation(); $("#picPick").click(); });
+  $("#picDrop").addEventListener("click", () => { if (!tok) $("#picPick").click(); });
+  $("#picDrop").addEventListener("keydown", (e) => { if (e.key === "Enter" && !tok) $("#picPick").click(); });
+  $("#picPick").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) take(f); });
+  $("#picGo").addEventListener("click", search);
+  $("#picQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+  $("#picClear").addEventListener("click", clear);
+  $("#picLens").addEventListener("click", async () => {
+    if (!tok) return;
+    try { await api("picture/lens", { token: tok }); toast(t("Google Lens is opening in your web browser."), "ok"); } catch (e) { toast(e.message, "bad"); }
+  });
+  $("#picText").addEventListener("click", (e) => {
+    const c = e.target.closest("[data-w]"); if (!c) return;
+    const q = $("#picQuery"); q.value = q.value.includes(c.dataset.w) ? q.value : (q.value.trim() + " " + c.dataset.w).trim(); q.focus();
+  });
+  return { take, show };
+})();
 
 function doSearch() {
   let q = $("#q").value.trim();
@@ -297,7 +375,9 @@ async function pollBrowse(id, key = S.kind) {
     if (active) Links.report();
     if (snap.auto && snap.auto.added > before) pollJobs();
   }
-  if (snap.title && b.req.kind !== "search" && b.req.kind !== "links") {
+  if (snap.picture) { b.picture = snap.picture; b.group = snap.picture.query || b.group; if (active) Picture.show(); }
+  if (snap.title && b.req.kind === "picture") b.title = t(snap.title);
+  else if (snap.title && b.req.kind !== "search" && b.req.kind !== "links") {
     b.title = snap.title.replace(/ - (Videos|Live|Shorts|Home)$/i, "");
     b.group = b.req.kind === "url" ? b.title : b.group;
   }
@@ -318,7 +398,7 @@ async function pollBrowse(id, key = S.kind) {
       snap.auto.queued ? t("({n} already in the list)", { n: snap.auto.queued }) : ""].filter(Boolean).join(" · "), snap.auto.added ? "ok" : "");
   } else {
     const status = t("{n} loaded", { n: n.toLocaleString() });
-    const more = n ? t("Loading more... {n} so far. Large channels can take a minute.", { n: n.toLocaleString() }) : t("Contacting the site...");
+    const more = n ? t("Loading more... {n} so far. Large channels can take a minute.", { n: n.toLocaleString() }) : t(snap.status || "Contacting the site...");
     if (active) { $("#rStatus").textContent = status; $("#loadingText").textContent = more; }
     else { b.status = status; b.loadingText = more; }
     setTimeout(() => pollBrowse(id, key), 700);
@@ -429,7 +509,7 @@ function card(e, idx) {
   const live = e.live === "is_live" ? `<span class="live">${esc(t("LIVE"))}</span>` : e.live === "is_upcoming" ? `<span class="live">${esc(t("UPCOMING"))}</span>` : "";
   const chan = e.channel ? (e.channel_url ? `<a href="#" data-act="channel" title="${esc(t("Show all videos by {name}", { name: e.channel }))}">${esc(e.channel)}</a>` : `<span>${esc(e.channel)}</span>`) : "";
   return `<div class="item${sel}${haveCur}" data-id="${esc(e.id)}" data-idx="${idx}">
-    <div class="thumb" data-act="toggle">${img}<button class="watch" data-act="watch" title="${esc(t("Play in the built-in player"))}"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></svg></button><span class="tick">${ICON.check}</span>${haveBadge(e)}${e.duration ? `<span class="dur">${fmtDur(e.duration)}</span>` : ""}${live}</div>
+    <div class="thumb" data-act="toggle">${img}<button class="watch" data-act="watch" title="${esc(t("Play in the built-in player"))}"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></svg></button><span class="tick">${ICON.check}</span>${haveBadge(e)}${e.match >= 0.45 ? `<span class="matchtag" title="${esc(t("The picture of this video matches your picture"))}">✓ ${esc(t("Match"))} ${Math.round(e.match * 100)}%</span>` : ""}${e.duration ? `<span class="dur">${fmtDur(e.duration)}</span>` : ""}${live}</div>
     <div class="body"><div class="title" title="${esc(e.title)}">${esc(e.title)}</div>
       <div class="meta">${chan}${e.views ? `<span>${esc(t("{n} views", { n: fmtNum(e.views) }))}</span>` : ""}${e.date ? `<span>${fmtDate(e.date)}</span>` : ""}${e.section ? `<span class="tag">✂ ${esc(e.section)}</span>` : ""}${e.mode ? `<span class="tag">${esc(e.mode === "audio" ? t("Audio") : t("Video"))}</span>` : ""}</div>
       <div class="acts">
@@ -731,7 +811,26 @@ function barOptions(over = {}) {
   return Object.assign({ mode: s.mode, video_quality: s.video_quality, video_container: s.video_container,
     audio_format: s.audio_format, audio_quality: s.audio_quality }, over);
 }
+/* Paste a link: the From / To fields download only that part of each video. */
+function urlPart() {
+  if (S.kind !== "url") return null;
+  const a = parseTime($("#urlFrom").value), b = parseTime($("#urlTo").value);
+  if (a === null && b === null) return null;
+  if (isNaN(a) || isNaN(b) || (b !== null && b <= (a || 0))) { toast(t("Check the start and end times (for example 0:05:00 to 1:20:00)."), "bad"); return false; }
+  return { from: a || 0, to: b };
+}
 async function enqueue(entries, over = {}, formatId, force = false, section = null, scheduleAt = null) {
+  const part = section ? null : urlPart();
+  if (part === false) return;
+  if (part) {     // each video gets its own end time when "to" is empty
+    const out = [];
+    for (const e of entries) {
+      const end = part.to ?? e.duration;
+      if (e.kind !== "video" || e.section || (end && end <= part.from)) { out.push(e); continue; }
+      out.push({ ...e, section: `${hms(part.from)}-${end ? hms(end) : "inf"}` });
+    }
+    entries = out;
+  }
   const items = entries.filter((e) => e.kind === "video" || e.kind === "file").map((e) => (e.kind === "file" ?
     { kind: "file", url: e.url, title: e.title, host: e.host, referrer: e.link || (S.req && S.req.query) } : {
     url: e.url, title: e.title, thumb: e.thumb, channel: e.channel, duration: e.duration, format_id: formatId || null,
@@ -900,11 +999,11 @@ function offerClip(c) {
   $$(".toast.action").forEach((x) => x.remove());
   const el = document.createElement("div");
   el.className = "toast action";
-  const isFile = c.kind === "file", many = c.kind === "many";
+  const isFile = c.kind === "file", many = c.kind === "many", whole = !many && !isFile && Links.isWhole(c.url || "");
   el.innerHTML = `<b>${esc(many ? t("You copied {n} links. Download them?", { n: c.count }) : t("Link copied. Download it?"))}</b><div class="u">${esc(many ? c.text.slice(0, 160) : c.url)}</div><div class="row">
-    ${many ? "" : isFile ? `<button class="btn sm primary" data-c="file">${esc(t("Download file"))}</button>` :
+    ${many || whole ? "" : isFile ? `<button class="btn sm primary" data-c="file">${esc(t("Download file"))}</button>` :
       `<button class="btn sm primary" data-c="audio">${esc(t("Audio"))}</button><button class="btn sm primary" data-c="video">${esc(t("Video"))}</button>`}
-    <button class="btn sm${many ? " primary" : ""}" data-c="open">${esc(t("Open in Browse"))}</button><button class="btn sm ghost" data-c="no">${esc(t("Close"))}</button></div>`;
+    <button class="btn sm${many || whole ? " primary" : ""}" data-c="open">${esc(t("Open in Browse"))}</button><button class="btn sm ghost" data-c="no">${esc(t("Close"))}</button></div>`;
   $("#toasts").appendChild(el);
   const close = () => { el.remove(); api("clip/dismiss", {}).catch(() => {}); };
   setTimeout(() => el.isConnected && close(), 20000);
@@ -1302,6 +1401,14 @@ $("#libChannels").addEventListener("click", async (ev) => {
   }
   if (a === "untrack") { await api("library/remove", { key }); toast(t("Stopped tracking. Files and history are kept."), "ok"); return loadLibrary(); }
 });
+function companionBtn(f, i, files) {
+  // only when the other one is missing: a video without its audio file, or an audio file without its video
+  const other = f.mode === "audio" ? "video" : "audio";
+  if (!f.video_id || files.some((x) => x.exists && x.video_id === f.video_id && x.mode === other)) return "";
+  return other === "audio"
+    ? `<button class="btn sm" data-fc="${i}" data-want="audio" title="${esc(t("Make the audio file from this video, on this computer (no download)"))}">${ICON.audio} ${esc(t("Get audio"))}</button>`
+    : `<button class="btn sm" data-fc="${i}" data-want="video" title="${esc(t("Download the video of this recording, in your usual quality"))}">${ICON.video} ${esc(t("Get video"))}</button>`;
+}
 async function openChannelFiles(c) {
   const m = $("#filesModal"), body = $("#filesBody");
   m.classList.remove("hidden");
@@ -1316,7 +1423,8 @@ async function openChannelFiles(c) {
     <table class="flist"><tr><th><input type="checkbox" data-fall></th><th>${esc(t("Title"))}</th><th>${esc(t("Date"))}</th><th>${esc(t("Size"))}</th><th></th></tr>
     ${files.map((f, i) => `<tr class="${f.exists ? "" : "missing"}"><td><input type="checkbox" data-fi="${i}" ${f.exists ? "" : "disabled"}></td>
       <td class="t" title="${esc(f.filepath || "")}">${f.mode === "audio" ? ICON.audio : ICON.video} ${esc(f.title || f.video_id)}</td><td>${esc(fmtDate(f.upload_date))}</td><td>${esc(fmtBytes(f.size))}</td>
-      <td><div class="acts2">${f.exists ? `<button class="btn sm" data-fp="${i}">${esc(t("Play"))}</button><button class="btn sm ghost" data-fs="${i}">${esc(t("Show in folder"))}</button>` : esc(t("File deleted"))}</div></td></tr>`).join("")}</table>`;
+      <td><div class="acts2">${f.exists ? `<button class="btn sm" data-fp="${i}">${esc(t("Play"))}</button>${companionBtn(f, i, files)}<button class="btn sm ghost" data-fs="${i}">${esc(t("Show in folder"))}</button>` : esc(t("File deleted"))}</div></td></tr>`).join("")}</table>
+    <p class="muted small">${esc(t("Get audio makes the sound of a video on this computer, without downloading again. Get video downloads the video of a sound you have."))}</p>`;
   const sel = () => $$("[data-fi]:checked", body).map((x) => files[+x.dataset.fi]);
   body.onchange = (ev) => {
     if (ev.target.dataset.fall !== undefined) $$("[data-fi]:not(:disabled)", body).forEach((x) => { x.checked = ev.target.checked; });
@@ -1327,6 +1435,16 @@ async function openChannelFiles(c) {
     const playable = files.filter((f) => f.exists && MEDIA_EXT.has(fileExt(f.filepath))).map((f) => f.filepath);
     if (b.dataset.fp !== undefined) { const f = files[+b.dataset.fp]; m.classList.add("hidden"); await Player.load(true); return Player.play(f.filepath, playable); }
     if (b.dataset.fs !== undefined) return api("open", { path: files[+b.dataset.fs].filepath, select: true });
+    if (b.dataset.fc !== undefined) {
+      const f = files[+b.dataset.fc], want = b.dataset.want;
+      b.disabled = true;
+      const r = await api("library/companion", { path: f.filepath, vid: f.video_id, want, options: barOptions({ mode: want }) }).catch((e) => ({ error: e.message }));
+      if (r.error) { b.disabled = false; return toast(t(r.error), "bad"); }
+      b.textContent = want === "audio" ? t("Making the audio...") : t("Added to downloads");
+      toast(want === "audio" ? t("The sound is being taken out of the video. Follow it in Tools.") : t("Added to downloads"), "ok");
+      if (want === "video") pollJobs();
+      return;
+    }
     const act = b.dataset.fact;
     if (act === "playall") { if (!playable.length) return; m.classList.add("hidden"); await Player.load(true); return Player.play(playable[0], playable); }
     if (act === "forget") {

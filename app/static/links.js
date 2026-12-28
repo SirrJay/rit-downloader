@@ -164,6 +164,7 @@ const Links = (() => {
       if (!usable(e) || typing(e)) return;
       e.preventDefault();
       if (locked()) return;
+      if (e.dataTransfer.files.length && window.Tools && Tools.takeDrop([...e.dataTransfer.files])) return;   // Tools view, or pictures
       if (e.dataTransfer.files.length) { files([...e.dataTransfer.files]); return; }
       const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
       if (parse(text).links.length) fill(text);
@@ -172,5 +173,5 @@ const Links = (() => {
     count();
   }
   bind();
-  return { parse, fill, report };
+  return { parse, fill, report, isWhole };
 })();

@@ -51,6 +51,9 @@ hidden = collect_submodules("yt_dlp") + collect_submodules("yt_dlp_ejs") + [
     "engine", "engine_dialog", "paths", "auth", "library", "fileget", "partget", "send2trash", "streamer", "setup_ffmpeg", "version",
     "waitress", "flask", "certifi", "websockets", "brotli", "mutagen", "Cryptodome", "requests", "urllib3",
     "sqlite3", "xml.etree.ElementTree", "http.cookiejar", "netrc", "getpass", "hmac", "ctypes",
+    # 1.9: tools, search by picture, accounts, Threads
+    "tools", "picsearch", "browserctl", "sites", "websockets.sync.client",
+    "PIL.Image", "PIL.ImageOps", "PIL.ImageFilter", "PIL.ImageDraw",
 ]
 if IS_WIN:
     hidden += ["pystray._win32"]

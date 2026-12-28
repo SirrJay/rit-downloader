@@ -12,6 +12,7 @@ const Player = (() => {
     pos: LS("pos", {}), dur: LS("dur", {}), done: LS("done", {}), sleepAt: null, sleepEnd: false, side: "queue", loaded: false,
     mode: "direct", base: 0, src: null, token: 0, lastKey: null, quality: LS("quality", 0), info: null,
     fixes: 0, fixedAt: 0, abA: null, abB: null, prog: { t: -1, at: 0 }, preloaded: null,
+    sel: new Set(), selMode: false,
   };
   const v = () => $("#plVideo");
   const cur = () => P.queue[P.index];
@@ -251,6 +252,7 @@ const Player = (() => {
     if (it && it.type === "audio" && it.thumb) { cover.src = it.thumb; cover.classList.remove("hidden"); } else cover.classList.add("hidden");
     $("#plArt").classList.toggle("hidden", !(it && it.type === "audio" && !it.thumb));
     $("#plDownload").classList.toggle("hidden", !(it && it.remote));
+    if (it && it.remote) $("#plDownload").textContent = it.audioOnly ? t("Download audio") : t("Download video");
     const playing = it && !el.paused;
     $$(".pl-playbtn").forEach((b) => { b.innerHTML = playing ? ICON_PAUSE : ICON_PLAY; b.title = playing ? t("Pause") : t("Play"); });
     $("#plShuffle").classList.toggle("on", P.shuffle);
@@ -315,8 +317,9 @@ const Player = (() => {
     const sym = it.type === "audio" ? "♪" : "▶";
     const pic = it.thumb ? `<img loading="lazy" src="${esc(it.thumb)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pl-ph',textContent:'${sym}'}))">`
       : `<span class="pl-ph">${sym}</span>`;
-    return `<div class="pl-row${on ? " on" : ""}${done ? " done" : ""}" data-key="${esc(key)}" data-i="${i}">
-      <div class="pl-pic">${pic}${on && !v().paused ? '<span class="eq"><i></i><i></i><i></i></span>' : ""}${it.remote ? '<span class="pl-live" title="' + esc(t("Streaming online")) + '">🌐</span>' : ""}</div>
+    const chk = P.selMode ? `<span class="pl-chk${P.sel.has(key) ? " on" : ""}">${ICON.check}</span>` : "";
+    return `<div class="pl-row${on ? " on" : ""}${done ? " done" : ""}${P.selMode && P.sel.has(key) ? " picked" : ""}" data-key="${esc(key)}" data-i="${i}">
+      ${chk}<div class="pl-pic">${pic}${on && !v().paused ? '<span class="eq"><i></i><i></i><i></i></span>' : ""}${it.remote ? '<span class="pl-live" title="' + esc(t("Streaming online")) + '">🌐</span>' : ""}</div>
       <div class="pl-txt"><div class="pl-t" title="${esc(it.title)}">${esc(it.title)}</div>
         <div class="pl-m">${esc(it.channel || "")}${it.channel ? " · " : ""}${it.type === "audio" ? esc(t("Audio")) : esc(t("Video"))}${d ? " · " + fmtDur(d) : ""}${done ? " · ✓ " + esc(t("Played")) : (p > 5 ? " · " + esc(t("{t} played", { t: fmtDur(p) })) : "")}</div>
         <div class="pl-prog"><i style="width:${pct}%"></i></div></div>
@@ -338,6 +341,62 @@ const Player = (() => {
         : `<div class="pl-emptylist">${esc(P.items.length ? t("Nothing matches.") : t("No audio or video downloaded yet."))}</div>`;
       $("#plLibCount").textContent = t("{n} items", { n: list.length });
     }
+    renderSelBar();
+  }
+  // ------------------------------------------------------------------ choose several items, then download them
+  const visibleKeys = () => (P.side === "queue" ? P.queue.slice() : filtered().map((x) => x.key));
+  function renderSelBar() {
+    const bar = $("#plSelBar"); if (!bar) return;
+    bar.classList.toggle("hidden", !P.selMode);
+    $("#plSelMode").classList.toggle("on", P.selMode);
+    const keys = [...P.sel], remote = keys.filter(isRemote).length;
+    $("#plSelCount").textContent = keys.length ? t("{n} selected", { n: keys.length }) + (remote ? " · " + t("{n} online", { n: remote }) : "") : t("Click items to select them");
+    $("#plGetGo").disabled = !keys.length;
+    const audio = $("#plGetMode").value === "audio";
+    ["#plGetVq", "#plGetVc"].forEach((s) => $(s).classList.toggle("hidden", audio));
+    ["#plGetAf", "#plGetAq"].forEach((s) => $(s).classList.toggle("hidden", !audio));
+  }
+  async function downloadSelected() {
+    const keys = [...P.sel]; if (!keys.length) return;
+    const audio = $("#plGetMode").value === "audio";
+    const vq = $("#plGetVq").value, vc = $("#plGetVc").value, af = $("#plGetAf").value, aq = $("#plGetAq").value;
+    const opts = audio ? { mode: "audio", audio_format: af, audio_quality: aq } : { mode: "video", video_quality: vq, video_container: vc };
+    const remote = [], made = { dl: 0, local: 0, have: 0, fail: 0 }, conv = { audio: [], video: [] };
+    for (const k of keys) {
+      const it = item(k);
+      if (it.remote) { remote.push({ url: it.url, title: it.title, thumb: it.thumb, channel: it.channel, vid: it.vid, duration: it.duration }); continue; }
+      const ext = fileExt(it.path);
+      if (audio) {
+        if (it.type === "audio") { if (ext === af || (af === "m4a" && ext === "aac")) made.have++; else conv.audio.push(it.path); continue; }
+        const r = await api("library/companion", { path: it.path, want: "audio", vid: it.vid, options: { audio_format: af } }).catch(() => ({}));
+        if (r.ok) made.local++; else conv.audio.push(it.path);          // not in the library: take the sound out anyway
+      } else if (it.type === "video") {
+        if (ext === vc && vq === "best") made.have++; else conv.video.push(it.path);
+      } else {
+        const r = await api("library/companion", { path: it.path, want: "video", vid: it.vid,
+          options: { video_quality: vq, video_container: vc } }).catch((e) => ({ error: e.message }));
+        if (r.ok) made.dl += r.added || 0; else { made.fail++; if (r.error) toast(t(r.error), "bad"); }
+      }
+    }
+    if (conv.audio.length) {
+      const r = await api("tools/add", { kind: "audio", files: conv.audio, opts: { target: af, quality: "best" } });
+      made.local += (r.ids || []).length;
+    }
+    if (conv.video.length) {
+      const r = await api("tools/add", { kind: "convert", files: conv.video, opts: { targets: [vc], height: vq === "best" ? 0 : +vq, quality: "best" } });
+      made.local += (r.ids || []).length;
+    }
+    if (remote.length) {
+      const r = await api("download", { items: remote, options: barOptions(opts) });
+      made.dl += r.added || 0; made.have += r.already || 0;
+    }
+    const parts = [];
+    if (made.dl) parts.push(t("{n} added to downloads", { n: made.dl }));
+    if (made.local) parts.push(t("{n} being made on this computer (see Tools)", { n: made.local }));
+    if (made.have) parts.push(t("{n} already in that format", { n: made.have }));
+    toast(parts.join(" · ") || t("Nothing to do."), made.dl || made.local ? "ok" : "");
+    if (made.dl) pollJobs();
+    P.sel.clear(); renderList();
   }
   function mediaSession(it) {
     if (!("mediaSession" in navigator)) return;
@@ -415,10 +474,16 @@ const Player = (() => {
     $("#plPlayAll").addEventListener("click", () => { const l = filtered(); if (l.length) setQueue(l.map((x) => x.key), 0, { keepOrder: !P.shuffle }); });
     $("#plClearQ").addEventListener("click", () => { P.queue = cur() ? [cur()] : []; P.index = P.queue.length ? 0 : -1; save(); renderList(); });
     $("#plRefresh").addEventListener("click", () => load(true));
+    $("#plSelMode").addEventListener("click", () => { P.selMode = !P.selMode; if (!P.selMode) P.sel.clear(); renderList(); });
+    $("#plSelAll").addEventListener("click", () => { visibleKeys().forEach((k) => P.sel.add(k)); renderList(); });
+    $("#plSelNone").addEventListener("click", () => { P.sel.clear(); renderList(); });
+    $("#plGetMode").addEventListener("change", renderSelBar);
+    $("#plGetGo").addEventListener("click", (e) => { e.currentTarget.disabled = true; downloadSelected().catch((x) => toast(x.message, "bad")).finally(renderSelBar); });
     $("#plList").addEventListener("click", (e) => {
       const row = e.target.closest(".pl-row"); if (!row) return;
       const btn = e.target.closest("[data-pa]");
       const i = +row.dataset.i, key = row.dataset.key;
+      if (P.selMode && !btn) { P.sel.has(key) ? P.sel.delete(key) : P.sel.add(key); return renderList(); }
       if (btn && btn.dataset.pa === "rm") return removeAt(i);
       if (btn && btn.dataset.pa === "next") return addNext([key]);
       if (P.side === "queue") { P.index = i; save(); open(true); }

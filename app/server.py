@@ -15,10 +15,11 @@ HOST, PORT = "127.0.0.1", int(os.environ.get("RIT_PORT") or 8765)
 APP_URL = f"http://{HOST}:{PORT}/"
 
 # ---- helper mode: native folder dialog in its own process ------------------------------
-if __name__ == "__main__" and len(sys.argv) >= 4 and sys.argv[1] in ("--pick-folder", "--pick-file"):
+if __name__ == "__main__" and len(sys.argv) >= 4 and sys.argv[1] in ("--pick-folder", "--pick-file", "--pick-files"):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import engine_dialog  # noqa: E402  (tiny module, avoids importing yt-dlp)
-    (engine_dialog.run if sys.argv[1] == "--pick-folder" else engine_dialog.run_file)(sys.argv[2], sys.argv[3])
+    {"--pick-folder": engine_dialog.run, "--pick-file": engine_dialog.run_file,
+     "--pick-files": engine_dialog.run_files}[sys.argv[1]](sys.argv[2], sys.argv[3])
     sys.exit(0)
 
 import paths  # noqa: E402
@@ -126,7 +127,11 @@ def guard():
         if origin and not (origin.startswith(f"http://{HOST}") or origin.startswith("http://localhost")
                            or origin.startswith("chrome-extension://") or origin.startswith("extension://")):
             abort(403)
-        if not request.is_json:
+        if request.path in ("/api/tools/upload", "/api/picture"):
+            # raw file bytes: only from the app's own window
+            if not origin.startswith(f"http://{HOST}:{PORT}") or request.mimetype != "application/octet-stream":
+                abort(403)
+        elif not request.is_json:
             abort(415)
     # ---- app lock
     p = request.path
@@ -329,7 +334,7 @@ def library_sync():
     if keys == "all":
         keys = [c["channel_id"] for c in E.library.list_channels() if c.get("tracked") or c.get("url")
                 or c["channel_id"].startswith("name:")]
-    E.start_sync(keys or [], download=bool(d.get("download", True)))
+    E.start_sync(keys or [], download=bool(d.get("download", False)))
     return jsonify(ok=True, keys=keys)
 
 
@@ -558,6 +563,158 @@ def cookies_file():
     st = E.cookie_check(E.settings.get(), force=True) if p else None
     return jsonify(path=p, settings=E.settings.get(),
                    status=None if st is None else {k: st.get(k) for k in ("ok", "kind", "name", "count", "youtube", "error")})
+
+
+# ---- tools: convert, compress, resize ----------------------------------------------------
+import tools  # noqa: E402
+import browserctl  # noqa: E402
+import picsearch  # noqa: E402
+
+tools.on_done = E.tool_done
+tools.upload_root = picsearch.UPLOADS
+tools.fallback_dir = lambda: os.path.join(E.settings.get()["download_dir"], "Rit Tools")
+threading.Thread(target=tools.clean_uploads, args=(picsearch.UPLOADS,), daemon=True).start()
+
+
+@app.post("/api/tools/add")
+def tools_add():
+    d = request.get_json() or {}
+    files = [f for f in (d.get("files") or []) if isinstance(f, str)][:2000]
+    ids = tools.manager.add(d.get("kind") or "convert", files, d.get("opts") or {})
+    return jsonify(ok=True, added=len(ids), ids=ids)
+
+
+@app.get("/api/tools/jobs")
+def tools_jobs():
+    return jsonify(jobs=tools.manager.list())
+
+
+@app.post("/api/tools/action")
+def tools_action():
+    d = request.get_json() or {}
+    tools.manager.action(d.get("ids") or [], d.get("action"))
+    return jsonify(ok=True)
+
+
+@app.post("/api/tools/pick")
+def tools_pick():
+    files = E.pick_files(os.path.expanduser("~"))
+    return jsonify(files=E.file_infos(files))
+
+
+@app.post("/api/tools/info")
+def tools_info():
+    return jsonify(files=E.file_infos((request.get_json() or {}).get("files") or []))
+
+
+@app.post("/api/tools/folder")
+def tools_folder():
+    p = E.pick_folder(E.settings.get()["download_dir"])
+    return jsonify(path=p)
+
+
+def _upload(limit):
+    """A file sent from the window (dropped or pasted): saved under the app's data folder."""
+    name = os.path.basename(request.args.get("name") or "file")[:120]
+    folder = os.path.join(picsearch.UPLOADS, os.urandom(8).hex())
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name or "file")
+    size = 0
+    with open(path, "wb") as f:
+        while True:
+            chunk = request.stream.read(1 << 20)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > limit:
+                f.close()
+                os.remove(path)
+                abort(413)
+            f.write(chunk)
+    return path
+
+
+@app.post("/api/tools/upload")
+def tools_upload():
+    return jsonify(files=E.file_infos([_upload(20 << 30)]))
+
+
+# ---- search by picture --------------------------------------------------------------------
+@app.post("/api/picture")
+def picture_upload():
+    data = request.get_data(cache=False)
+    if not data or len(data) > 40 << 20:
+        return jsonify(error="Choose a picture (up to 40 MB)."), 400
+    try:
+        tok, _ = picsearch.save_upload(data, request.args.get("name") or "picture.png")
+    except ValueError as ex:
+        return jsonify(error=str(ex)), 400
+    return jsonify(token=tok)
+
+
+@app.post("/api/picture/lens")
+def picture_lens():
+    tok = (request.get_json() or {}).get("token")
+    if not picsearch.path_of(tok):
+        abort(404)
+    webbrowser.open(f"{APP_URL}lens/{tok}")
+    return jsonify(ok=True)
+
+
+@app.get("/lens/<tok>")
+def lens_page(tok):
+    if not picsearch.path_of(tok):
+        abort(404)
+    return picsearch.LENS_PAGE % tok
+
+
+@app.get("/lens/<tok>/image")
+def lens_image(tok):
+    p = picsearch.path_of(tok)
+    if not p:
+        abort(404)
+    return send_file(p)
+
+
+# ---- accounts: sign in to social sites in the app's own browser profile ---------------------
+@app.get("/api/accounts")
+def accounts():
+    st = browserctl.status()
+    seen = sorted(set(E.settings.get().get("accounts_seen") or []) | {k for k, v in st.items() if v})
+    seen = [k for k in seen if st.get(k, True)]           # signed out on the site itself: stop using it
+    if seen != (E.settings.get().get("accounts_seen") or []):
+        E.settings.update({"accounts_seen": seen})
+    return jsonify(status=st, sites={k: {"name": v[0], "url": v[1]} for k, v in browserctl.SITES.items()},
+                   browser=bool(browserctl.browser_path()), used=seen)
+
+
+@app.post("/api/accounts/open")
+def accounts_open():
+    site = (request.get_json() or {}).get("site")
+    if site not in browserctl.SITES:
+        abort(400)
+    try:
+        browserctl.open_site(site)
+    except Exception as ex:
+        return jsonify(error=str(ex)), 400
+    return jsonify(ok=True)
+
+
+@app.post("/api/accounts/signout")
+def accounts_signout():
+    site = (request.get_json() or {}).get("site")
+    if site not in browserctl.SITES:
+        abort(400)
+    browserctl.sign_out(site)
+    E.settings.update({"accounts_seen": [k for k in E.settings.get().get("accounts_seen") or [] if k != site]})
+    return jsonify(ok=True)
+
+
+# ---- library: get the sound of a video you have (or the video of a sound) -------------------
+@app.post("/api/library/companion")
+def library_companion():
+    d = request.get_json() or {}
+    return jsonify(E.companion(d.get("path"), d.get("want"), d.get("vid"), d.get("options") or {}))
 
 
 @app.post("/api/power/cancel")

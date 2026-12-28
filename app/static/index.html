@@ -18,6 +18,8 @@
     <button data-view="downloads">Downloads <span id="dlBadge" class="badge hidden"></span></button>
     <button data-view="library">Library</button>
     <button data-view="player">Player</button>
+    <button data-view="tools">Tools</button>
+    <button data-view="accounts">Accounts</button>
     <button data-view="settings">Settings</button>
   </nav>
   <div class="sys" id="sysinfo" title="Download folder free space"></div>
@@ -37,6 +39,7 @@
       <button data-kind="channels">Channels &amp; people</button>
       <button data-kind="playlists">Playlists</button>
       <button data-kind="url">Paste a link</button>
+      <button data-kind="picture" title="Find a video from a screenshot or a photo of it">📷 Picture</button>
       <button data-kind="links">Many links</button>
       <button data-kind="software">Software &amp; files</button>
     </div>
@@ -86,6 +89,36 @@
       <span class="muted small">To take only a part of a video, or choose its format, add it after the link, for example:</span>
       <code data-no-i18n>https://youtu.be/… 0:10:00-1:05:00 mp3</code>
     </div>
+    <div id="picPanel" class="picpanel hidden">
+      <div class="picdrop" id="picDrop" tabindex="0" title="Drop a picture here, or paste one with Ctrl+V">
+        <img id="picPreview" class="hidden" alt="">
+        <div class="pd-empty" id="picEmpty">
+          <div class="pd-icon">📷</div>
+          <b>Drop a picture here</b>
+          <span class="muted small">or paste one (Ctrl+V), or</span>
+          <button class="btn primary sm" id="picChoose">Choose a picture</button>
+        </div>
+      </div>
+      <div class="picside">
+        <p class="muted small" data-i18n-html>Use a screenshot or a photo of the video: of its title, of the player, or of a post that shares it. Rit Downloader reads the words in the picture, searches for them and puts the videos whose picture matches first, marked <b class="matchtag">✓</b>.</p>
+        <label class="field">Words to search for
+          <input id="picQuery" placeholder="Found automatically in the picture. You can change them." spellcheck="false" autocomplete="off">
+        </label>
+        <div class="inline">
+          <select id="picPlatform" title="Where to search">
+            <option value="youtube">YouTube</option>
+            <option value="youtube_new">YouTube, newest first</option>
+            <option value="soundcloud">SoundCloud</option>
+          </select>
+          <button class="btn primary" id="picGo" disabled>Find the video</button>
+          <button class="btn" id="picLens" disabled title="Opens Google Lens in your web browser with this picture. It finds the same picture anywhere on the internet.">Search the whole web (Google Lens)</button>
+          <button class="btn ghost" id="picClear" disabled>Clear</button>
+        </div>
+        <div id="picText" class="pictext hidden" data-no-i18n></div>
+        <p class="note">The picture stays on this computer. It is only sent to Google if you click Google Lens.</p>
+      </div>
+      <input type="file" id="picPick" class="hidden" accept="image/*">
+    </div>
     <div id="softPicks" class="softpicks hidden">
       <span class="muted small">Paste a download link or a program's download page from any website, or try one:</span>
       <div class="chips" data-no-i18n>
@@ -109,6 +142,19 @@
       <label class="chk"><input type="checkbox" value="videos" checked> Videos</label>
       <label class="chk"><input type="checkbox" value="streams" checked> Live streams / services</label>
       <label class="chk"><input type="checkbox" value="shorts"> Shorts</label>
+      <div class="urlpart">
+        <span class="muted">Only a part of the video:</span>
+        <label class="inline-sel">from <input id="urlFrom" placeholder="0:00:00" spellcheck="false" size="9"></label>
+        <label class="inline-sel">to <input id="urlTo" placeholder="the end" spellcheck="false" size="9"></label>
+        <button class="btn ghost sm" id="urlPartClear" title="Download whole videos again">Whole video</button>
+        <span class="lp-space"></span>
+        <label class="inline-sel" title="TikTok and some other sites put their logo on downloaded videos">Watermark
+          <select data-set="watermark">
+            <option value="remove">Remove it when possible</option>
+            <option value="keep">Keep it</option>
+          </select>
+        </label>
+      </div>
       <span class="muted sep">Links work from YouTube, Facebook, Instagram, TikTok, X, Vimeo, SoundCloud, Rumble, Twitch, Dailymotion and 1,800+ other sites.</span>
       <span class="muted sep">Software and files too: paste a download link (.exe, .msi, .zip, .dmg, .apk, .iso, .pdf...) or a program's download page, and Rit Downloader lists the files to download.</span>
     </div>
@@ -339,7 +385,28 @@
     <div class="pl-side card">
       <div class="pl-sidehead">
         <div class="seg sm" id="plSideTabs"><button data-pl="queue" class="on">Up next</button><button data-pl="library">All media</button></div>
+        <button class="btn ghost sm" id="plSelMode" title="Choose several items, then download them as video or audio">☑ Select</button>
         <button class="btn ghost sm" id="plRefresh" title="Refresh the list">↻</button>
+      </div>
+      <div id="plSelBar" class="pl-selbar hidden">
+        <div class="pl-tools"><span class="muted small" id="plSelCount" data-no-i18n></span><span class="lp-space"></span>
+          <button class="btn ghost sm" id="plSelAll">Select all</button><button class="btn ghost sm" id="plSelNone">Clear</button></div>
+        <div class="pl-tools">
+          <select id="plGetMode" title="What to get"><option value="video">As video</option><option value="audio">As audio</option></select>
+          <select id="plGetVq" title="Video quality">
+            <option value="best">Best available</option><option value="2160">4K (2160p)</option><option value="1080">Full HD (1080p)</option>
+            <option value="720">HD (720p)</option><option value="480">480p</option><option value="360">360p (data saver)</option>
+          </select>
+          <select id="plGetVc" title="File type"><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="webm">WebM</option><option value="mov">MOV</option></select>
+          <select id="plGetAf" class="hidden" title="Audio format">
+            <option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="opus">Opus</option><option value="flac">FLAC</option><option value="wav">WAV</option>
+          </select>
+          <select id="plGetAq" class="hidden" title="Audio quality">
+            <option value="0">Best quality</option><option value="320">320 kbps</option><option value="192">192 kbps</option><option value="128">128 kbps (good for sermons)</option>
+          </select>
+          <button class="btn primary sm" id="plGetGo" disabled>Download</button>
+        </div>
+        <p class="muted small">Online items are downloaded. For files you already have, the sound is taken out on this computer, and videos are converted, without downloading again.</p>
       </div>
       <div id="plQueueTools" class="pl-tools"><span class="muted small" id="plQCount" data-no-i18n></span><button class="btn ghost sm" id="plClearQ">Clear Up next</button></div>
       <div id="plFilters" class="pl-tools hidden">
@@ -351,6 +418,170 @@
       </div>
       <div id="plList" class="pl-list" data-no-i18n></div>
     </div>
+  </div>
+</section>
+
+<!-- ============================== TOOLS -->
+<section id="view-tools" class="view">
+  <div class="tools-wrap">
+    <div class="card tl-head">
+      <div class="seg" id="tlMode">
+        <button data-tm="convert" class="on">🔄 Convert</button>
+        <button data-tm="compress">🗜 Compress to a size</button>
+        <button data-tm="resize">🖼 Resize pictures</button>
+        <button data-tm="audio">🎵 Take out the sound</button>
+      </div>
+      <p class="muted small" id="tlHelp" data-no-i18n></p>
+    </div>
+    <div class="tl-grid">
+      <div class="card tl-files">
+        <div class="tl-drop" id="tlDrop">
+          <div class="tl-dropicon">⇪</div>
+          <b>Drop files here</b>
+          <span class="muted small">Videos, songs, pictures or any other files. As many as you like.</span>
+          <div class="inline">
+            <button class="btn primary" id="tlChoose">Choose files</button>
+            <button class="btn" id="tlFromLib" title="Pick from the videos and songs you downloaded">From my downloads</button>
+          </div>
+        </div>
+        <div class="tl-listhead"><span id="tlCount" class="muted small" data-no-i18n></span><span class="lp-space"></span>
+          <button class="btn ghost sm" id="tlClearFiles">Clear the list</button></div>
+        <div id="tlFiles" class="tl-filelist" data-no-i18n></div>
+      </div>
+
+      <div class="card tl-opts">
+        <div id="tlOptConvert" class="tl-opt">
+          <h4>Videos to</h4>
+          <div class="chips tl-fmts" data-group="video" data-no-i18n>
+            <button class="chip" data-f="mp4">MP4</button><button class="chip" data-f="mkv">MKV</button><button class="chip" data-f="webm">WebM</button>
+            <button class="chip" data-f="mov">MOV</button><button class="chip" data-f="avi">AVI</button><button class="chip" data-f="gif">GIF</button>
+            <button class="chip" data-f="mp3">MP3</button><button class="chip" data-f="m4a">M4A</button>
+          </div>
+          <h4>Audio to</h4>
+          <div class="chips tl-fmts" data-group="audio" data-no-i18n>
+            <button class="chip" data-f="mp3">MP3</button><button class="chip" data-f="m4a">M4A</button><button class="chip" data-f="aac">AAC</button>
+            <button class="chip" data-f="opus">Opus</button><button class="chip" data-f="ogg">OGG</button><button class="chip" data-f="flac">FLAC</button><button class="chip" data-f="wav">WAV</button>
+          </div>
+          <h4>Pictures to</h4>
+          <div class="chips tl-fmts" data-group="image" data-no-i18n>
+            <button class="chip" data-f="jpg">JPG</button><button class="chip" data-f="png">PNG</button><button class="chip" data-f="webp">WebP</button>
+            <button class="chip" data-f="avif">AVIF</button><button class="chip" data-f="bmp">BMP</button><button class="chip" data-f="tiff">TIFF</button>
+            <button class="chip" data-f="gif">GIF</button><button class="chip" data-f="ico">ICO</button>
+          </div>
+          <p class="muted small">Choose one or more formats. Each file is made in every format that suits it.</p>
+          <label class="field">Video size
+            <select id="tlHeight">
+              <option value="0">Same as the original</option><option value="2160">4K (2160p)</option><option value="1440">1440p</option>
+              <option value="1080">Full HD (1080p)</option><option value="720">HD (720p)</option><option value="480">480p</option><option value="360">360p</option>
+            </select>
+          </label>
+          <label class="field">Quality
+            <select id="tlQuality">
+              <option value="best">Best: looks and sounds the same as the original</option>
+              <option value="small">Good: smaller files</option>
+            </select>
+          </label>
+          <p class="note">When the new format can hold the original sound and picture, they are copied as they are: nothing is lost and it takes seconds. Otherwise the file is converted at a quality you cannot tell from the original (or losslessly, for FLAC, WAV and PNG).</p>
+        </div>
+
+        <div id="tlOptCompress" class="tl-opt hidden">
+          <label class="field">Make each file
+            <select id="tlCmpBy"><option value="size">this size or smaller</option><option value="percent">this share of its size</option></select>
+          </label>
+          <div id="tlCmpSizeRow">
+            <div class="inline"><input id="tlCmpMb" type="number" min="0.1" step="0.1" value="16"> <b>MB</b></div>
+            <div class="chips" id="tlCmpPresets">
+              <button class="chip" data-mb="8">8 MB</button><button class="chip" data-mb="10">10 MB</button>
+              <button class="chip" data-mb="16" title="Largest video WhatsApp sends">16 MB · WhatsApp</button>
+              <button class="chip" data-mb="25" title="Largest attachment in Gmail">25 MB · Email</button>
+              <button class="chip" data-mb="50">50 MB</button><button class="chip" data-mb="100">100 MB</button>
+              <button class="chip" data-mb="0.5">500 KB</button><button class="chip" data-mb="1">1 MB</button>
+            </div>
+          </div>
+          <div id="tlCmpPctRow" class="inline hidden"><input type="range" id="tlCmpPct" min="5" max="95" step="5" value="50"> <b id="tlCmpPctV" data-no-i18n>50%</b></div>
+          <p class="note">Videos are compressed in two passes, so the picture stays as sharp as that size allows, and the result is checked to be no bigger than you chose. Sound gets the exact bitrate that fits. Pictures keep the highest quality that fits. Other files are packed into a ZIP.</p>
+        </div>
+
+        <div id="tlOptResize" class="tl-opt hidden">
+          <label class="field">New size
+            <select id="tlRzMode">
+              <option value="percent">A percentage of the original</option>
+              <option value="width">This width (height follows)</option>
+              <option value="height">This height (width follows)</option>
+              <option value="fit">Fit inside a box (keeps the shape)</option>
+              <option value="fill">Fill a box exactly (trims the edges)</option>
+              <option value="exact">Exactly this size (may stretch)</option>
+            </select>
+          </label>
+          <div id="tlRzPctRow" class="inline"><input type="range" min="5" max="400" step="5" value="50" id="tlRzPct"> <b id="tlRzPctV" data-no-i18n>50%</b></div>
+          <div id="tlRzWHRow" class="hidden">
+            <div class="inline">
+              <label class="field sm" id="tlRzWBox">Width <input type="number" id="tlRzW" min="1" max="20000" value="1920"></label>
+              <label class="field sm" id="tlRzHBox">Height <input type="number" id="tlRzH" min="1" max="20000" value="1080"></label>
+            </div>
+            <div class="chips" id="tlRzPresets">
+              <button class="chip" data-wh="3840x2160">4K</button><button class="chip" data-wh="1920x1080">Full HD</button>
+              <button class="chip" data-wh="1280x720">HD</button><button class="chip" data-wh="1080x1080">Square post</button>
+              <button class="chip" data-wh="1080x1350">Portrait post</button><button class="chip" data-wh="1080x1920">Story / Status</button>
+              <button class="chip" data-wh="1280x720">YouTube thumbnail</button><button class="chip" data-wh="512x512">Icon / sticker</button>
+            </div>
+          </div>
+          <label class="field">Save as
+            <select id="tlRzFmt">
+              <option value="">The same format</option><option value="jpg">JPG</option><option value="png">PNG</option>
+              <option value="webp">WebP</option><option value="avif">AVIF</option>
+            </select>
+          </label>
+          <label class="toggle"><input type="checkbox" id="tlRzSharp" checked><span></span> Keep smaller pictures crisp (light sharpening)</label>
+          <p class="note">Pictures are resized with the Lanczos filter, keep their colours and photo details (EXIF), and are saved at the highest quality. PNG stays lossless.</p>
+        </div>
+
+        <div id="tlOptAudio" class="tl-opt hidden">
+          <label class="field">Sound format
+            <select id="tlAuFmt">
+              <option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="opus">Opus</option>
+              <option value="flac">FLAC (lossless)</option><option value="wav">WAV (uncompressed)</option>
+            </select>
+          </label>
+          <p class="note">If the video's sound is already in that format, it is copied as it is, with no loss at all.</p>
+        </div>
+
+        <div class="tl-save">
+          <label class="field">Save to
+            <select id="tlDest"><option value="">Next to each original (dropped files: the “Rit Tools” folder in your download folder)</option><option value="pick">A folder I choose...</option></select>
+          </label>
+          <code id="tlDestPath" class="hidden" data-no-i18n></code>
+          <p class="note">Your originals are never changed. The new files get their own names, such as “Title (compressed).mp4”.</p>
+        </div>
+        <button class="btn primary wide" id="tlStart" disabled>Start</button>
+      </div>
+    </div>
+
+    <div class="card tl-jobs">
+      <div class="tl-listhead"><h3>Results</h3><span class="lp-space"></span>
+        <button class="btn ghost sm" id="tlCancelAll">Stop all</button>
+        <button class="btn ghost sm" id="tlClearDone">Clear finished</button></div>
+      <div id="tlJobs" data-no-i18n></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== ACCOUNTS -->
+<section id="view-accounts" class="view">
+  <div class="acc-wrap">
+    <div class="card acc-head">
+      <div>
+        <h2>Your accounts</h2>
+        <p class="muted">Sign in to your social media here, each in its own tab. Videos you can see when signed in (private, members-only or age-restricted) then download with no extra steps.</p>
+      </div>
+      <div class="acc-headopts">
+        <label class="toggle"><input type="checkbox" data-set="use_accounts"><span></span> Use these sign-ins for downloads</label>
+        <p class="note">You type your password on the site itself, in the app's own private browser window. Rit Downloader never sees it, and your usual browser is not touched.</p>
+      </div>
+    </div>
+    <div id="accNoBrowser" class="banner2 warn hidden"><span>Microsoft Edge, Google Chrome or Brave is needed for this. Install one of them, then come back.</span></div>
+    <nav class="acc-tabs" id="accTabs" data-no-i18n></nav>
+    <div class="card acc-panel" id="accPanel" data-no-i18n></div>
   </div>
 </section>
 
@@ -386,6 +617,12 @@
         </select>
       </label>
       <p class="note">4K and 1440p are only available in VP9 or AV1. "Most compatible" still downloads them when you choose those qualities.</p>
+      <label class="field">Watermark (TikTok and other sites that add their logo)
+        <select data-set="watermark">
+          <option value="remove">Download the clean video, without the watermark, when the site offers it</option>
+          <option value="keep">Keep the watermark</option>
+        </select>
+      </label>
       <label class="toggle"><input type="checkbox" data-set="embed_chapters"><span></span> Add chapter markers</label>
       <label class="toggle"><input type="checkbox" data-set="subtitles"><span></span> Download subtitles (added to the video, also saved as a separate file)</label>
       <div class="inline">
@@ -660,5 +897,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/links.js"></script>
 <script src="/static/player.js"></script>
+<script src="/static/tools.js"></script>
 </body>
 </html>

@@ -2,7 +2,33 @@
 
 Search YouTube (and other sites), load every video a person or channel has published, and download them one at a time or in bulk, as video or audio, in the quality you choose.
 
+## Find a video from a picture
+- In **Browse > 📷 Picture**, drop, paste (Ctrl+V) or choose a screenshot or photo of a video: its title, the player, or a post that shares it.
+- The app reads the words in the picture on your computer, searches for them, and compares every result's picture with yours. The video that matches is put first and marked **✓ Match**.
+- You can change the words and search again. **Search the whole web (Google Lens)** opens Google Lens with the picture in your browser. The picture is only sent to Google when you click it.
+
+## Tools: convert, compress, resize
+- **Convert** many videos, songs and pictures at once, to one or several formats (MP4, MKV, WebM, MOV, AVI, GIF, MP3, M4A, AAC, Opus, OGG, FLAC, WAV, JPG, PNG, WebP, AVIF, BMP, TIFF, ICO). When the new format can hold the original streams, they are copied unchanged: no quality is lost and it takes seconds. Otherwise the quality can't be told from the original (H.264 CRF 17, VP9, AAC 256 kb/s), or it is lossless (FLAC, WAV, PNG).
+- **Compress to a size** you choose, such as 16 MB for WhatsApp or 25 MB for email, or to a share of the original size. Videos use two-pass encoding and are checked to really fit. Sound gets the exact bitrate. Pictures keep the highest quality that fits. Other files are zipped.
+- **Resize pictures** by percentage, width, height, to fit or fill a box, or to an exact size, with presets for posts, stories and thumbnails. Lanczos resizing keeps them sharp, with their colours and photo details.
+- **Take out the sound** of videos, copied unchanged when possible.
+- Drop files on the Tools tab, choose them, or pick from your downloads. Originals are never changed. Results get their own names, next to the original or in a folder you choose.
+
+## Accounts
+- The **Accounts** tab has a tab for YouTube, Facebook, Instagram, TikTok, X, Threads, WhatsApp, Snapchat and Vimeo, each with its logo and whether you are signed in.
+- **Sign in** opens the site in the app's own private browser window (Edge, Chrome or Brave). You type your password on the site itself. Rit Downloader never sees it, and your usual browser is not touched.
+- Videos you can see when signed in (private, members-only, age-restricted) then download without any extra steps. Turn this off with **Use these sign-ins for downloads**. **Sign out** removes the sign-in from the app.
+
+## More in 1.9
+- **Part of a video from a link:** in **Paste a link**, fill in **from** and **to** to download only that part, as video or audio. Leave them empty for the whole video.
+- **Watermark:** choose to remove it (download the clean video when the site offers one, for example TikTok) or keep it, in Paste a link or Settings > Video.
+- **Threads** videos download from threads.com and threads.net post links.
+- **Library > Files:** **Get audio** makes the sound of a downloaded video on your computer, without downloading again. **Get video** downloads the video of a recording you only have as audio.
+- **Player > ☑ Select:** choose several items, then download them as video or audio, in the quality and format you choose. Files you already have are converted on your computer instead of downloaded again.
+- **No unexpected downloads:** a copied channel or playlist link is only offered for opening in Browse, and a channel or playlist link sent to the download list is refused instead of downloading everything in it. Buttons no longer keep the keyboard focus after a click, so pressing Space or Enter later can't start a download again.
+
 ## Sign-in for restricted videos ("Could not copy Chrome cookie database")
+The easiest way is the **Accounts** tab (see above).
 Public videos never need a sign-in, so keep **Settings > Sign-in** set to **Off** unless you download age-restricted, members-only or private videos.
 - **On Windows, Chrome and Edge can't be used for sign-in.** They lock their sign-in data while open and encrypt it even when closed. That causes the error "Could not copy Chrome cookie database".
 - **What works:** **Firefox** (signed in to YouTube), or a **cookies.txt file**. To get one, install the free browser extension "Get cookies.txt LOCALLY", open youtube.com while signed in, click Export, then choose the file in Settings > Sign-in.

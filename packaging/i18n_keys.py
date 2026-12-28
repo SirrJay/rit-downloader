@@ -92,6 +92,36 @@ def js_keys():
     lsrc = open(os.path.join(STATIC, "links.js"), encoding="utf-8").read()
     keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', lsrc)
     keys += re.findall(r':\s*"([^"]+)"', re.search(r"const STATE = \{(.*?)\};", lsrc, re.S).group(1))
+    # Tools and Accounts
+    tsrc = open(os.path.join(STATIC, "tools.js"), encoding="utf-8").read()
+    keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', tsrc)
+    for block in ("HELP", "TIPS", "ST"):
+        keys += re.findall(r':\s*"([^"]+)"', re.search(r"const " + block + r" = \{(.*?)\};", tsrc, re.S).group(1))
+    return keys
+
+
+# Messages from search by picture, the tools and the accounts (shown through t())
+EXTRA = ["Results for your picture", "Reading the text in the picture...", "Searching...", "Comparing the pictures...",
+         "The picture could not be read. Try another one.",
+         "No text was found in this picture. Try Google Lens, or a picture that shows the title.",
+         "Nothing was found for the text in this picture.", "Choose a picture (up to 40 MB).",
+         "This file is not in the library.", "The video file was not found.",
+         "The address of this video is not known. Find it in Browse to download the video.",
+         "This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, "
+         "so nothing is downloaded that you did not choose.",
+         "Analysing (pass 1 of 2)...", "Compressing (pass 2 of 2)...",
+         "Sound copied without re-encoding (no quality lost)", "Picture copied without re-encoding (no quality lost)"]
+SAME_IN_ALL_TOOLS = {"MOV", "FLAC", "WAV", "360p", "MB", "8 MB", "10 MB", "50 MB", "100 MB", "500 KB", "1 MB", "4K", "JPG",
+                     "PNG", "WebP", "AVIF", "Full HD", "HD"}
+
+
+def tools_keys():
+    """Stages, notes and errors of app/tools.py (plain strings only; numbers inside f-strings stay English)."""
+    src = open(os.path.join(ROOT, "app", "tools.py"), encoding="utf-8").read()
+    keys = []
+    for line in src.splitlines():
+        if any(x in line for x in (".stage", ".note", "RuntimeError(", "stage=")):
+            keys += [k for k in re.findall(r'(?<![f\w])"([A-Z][^"{]+)"', line) if " " in k or k.endswith("...")]
     return keys
 
 
@@ -130,7 +160,7 @@ def collect():
     c = Collector()
     c.feed(open(os.path.join(STATIC, "index.html"), encoding="utf-8").read())
     seen, out = set(), []
-    for k in c.keys + js_keys() + ENGINE + engine_keys():
+    for k in c.keys + js_keys() + ENGINE + engine_keys() + EXTRA + tools_keys():
         if k not in seen:
             seen.add(k)
             out.append(k)
@@ -147,7 +177,7 @@ if __name__ == "__main__":
         if fn.startswith("_") or not fn.endswith(".json"):
             continue
         d = json.load(open(os.path.join(I18N_DIR, fn), encoding="utf-8"))
-        missing = [k for k in keys if not d.get(k) and k not in SAME_IN_ALL]
+        missing = [k for k in keys if not d.get(k) and k not in SAME_IN_ALL and k not in SAME_IN_ALL_TOOLS]
         bad_vars = [k for k in keys if d.get(k) and set(re.findall(r"\{\w+\}", k)) != set(re.findall(r"\{\w+\}", d[k]))]
         print(f"{fn}: {len(keys) - len(missing)}/{len(keys)}"
               + (f"  missing: {missing[:5]}" if missing else "") + (f"  BAD PLACEHOLDERS: {bad_vars[:5]}" if bad_vars else ""))

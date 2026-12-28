@@ -13,15 +13,19 @@ import uuid
 from datetime import datetime, timezone
 
 import fileget
+import browserctl
 import library
 import partget
 import paths
+import picsearch
+import sites
 from paths import DATA, IS_MAC, IS_WIN
 
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
 partget.install()
+sites.install()
 
 # bundled tools first on PATH (ffmpeg, ffprobe, deno)
 for _d in (paths.USER_BIN, paths.BUNDLED_BIN):
@@ -159,6 +163,9 @@ DEFAULTS = {
     "player_hwaccel": True,
     "resume_on_start": False,
     "wait_live": True,
+    "watermark": "remove",         # TikTok and others: "remove" = the clean copy, "keep" = the copy with the logo
+    "use_accounts": True,          # use the sign-ins made in the Accounts tab for those sites
+    "accounts_seen": [],           # sites signed in through Accounts (checked before a download needs them)
     "search_limit": 50,
     "theme": "dark",
     "language": "",
@@ -366,6 +373,9 @@ def build_download_args(s, group=None, format_id=None, no_cookies=False, section
                 a += ["--embed-subs"]
         if s.get("embed_chapters"):
             a += ["--embed-chapters"]
+    if s.get("watermark") == "keep" and s.get("mode") != "audio" and not format_id:
+        i = a.index("-f")
+        a[i + 1] = "b[format_note*=atermark]/" + a[i + 1]     # the site's copy with its logo, when it offers one
     if s.get("embed_thumbnail") and thumb_ok:
         a += ["--embed-thumbnail"]
     if s.get("embed_metadata") and meta_ok:
@@ -531,6 +541,8 @@ class Browse:
             snap = {"id": self.id, "title": self.title, "entries": new,
                     "total": len(self.entries), "done": self.done, "error": self.error,
                     "status": self.status}
+            if getattr(self, "picture", None):
+                snap["picture"] = self.picture
             if self.links is not None:
                 snap["links"] = [dict(x) for x in self.links]
                 snap["auto"] = dict(self.auto) if self.auto else None
@@ -800,6 +812,8 @@ def _run_browse(b):
     kind = req.get("kind", "search")
     if kind == "links":
         return _run_links(b)
+    if kind == "picture":
+        return _run_picture(b)
     q = (req.get("query") or "").strip()
     limit = int(req.get("limit") or s.get("search_limit") or 50)
     platform = req.get("platform", "youtube")
@@ -807,6 +821,8 @@ def _run_browse(b):
         "--flat-playlist", "--extractor-args", "youtubetab:approximate_date"])
     opts.update({"quiet": True, "no_warnings": True, "skip_download": True,
                  "extract_flat": "in_playlist", "logger": _QuietLogger()})
+    if kind == "url":
+        account_cookies(s, q, opts)
     try:
         urls = []
         if kind == "search":
@@ -859,6 +875,68 @@ def _run_browse(b):
         b.done = True
 
 
+def account_cookies(s, url, opts, no_cookies=False):
+    """Use the sign-in made in the Accounts tab for this site, unless the user chose another sign-in in Settings."""
+    if no_cookies or not s.get("use_accounts", True) or opts.get("cookiefile") or opts.get("cookiesfrombrowser"):
+        return
+    site = browserctl.site_for(url)
+    if not site or site not in (s.get("accounts_seen") or []):
+        return
+    try:
+        path = os.path.join(browserctl.PROFILE, f"cookies-{site}.txt")
+        dom = browserctl.SITES[site][2]
+        if browserctl.cookies_file(path, [dom] + (["twitter.com"] if site == "x" else ["google.com"] if site == "youtube" else [])):
+            opts["cookiefile"] = path
+    except Exception as ex:
+        print("account sign-in:", ex, file=sys.stderr)
+
+
+def _run_picture(b):
+    """Search by picture: read its text, search, then put the videos whose thumbnail matches the picture first."""
+    b.title = "Results for your picture"
+    try:
+        path = picsearch.path_of(b.req.get("image"))
+        if not path:
+            raise RuntimeError("The picture could not be read. Try another one.")
+        b.status = "Reading the text in the picture..."
+        lines = picsearch.read_text(path)
+        q, links, handle = picsearch.build_query(lines)
+        if (b.req.get("query") or "").strip():        # the words were changed by the user: search for those
+            q, links = b.req["query"].strip()[:200], []
+        b.picture = {"query": q, "links": links, "text": [x["t"] for x in lines][:40], "image": b.req.get("image")}
+        if b.cancel:
+            return
+        if links and not q:
+            sub = Browse({"kind": "links", "links": [{"url": u} for u in links[:20]]})
+        elif q:
+            sub = Browse({"kind": "search", "query": q, "platform": b.req.get("platform") or "youtube",
+                          "limit": int(b.req.get("limit") or 30)})
+        else:
+            b.error = "No text was found in this picture. Try Google Lens, or a picture that shows the title."
+            return
+        b.status = "Searching..."
+        _run_browse(sub)
+        entries = list(sub.entries)
+        if links and q:                      # a link in the picture: that video first
+            lb = Browse({"kind": "links", "links": [{"url": u} for u in links[:5]]})
+            _run_browse(lb)
+            entries = [{**e, "match": 1.0} for e in lb.entries if e.get("kind") == "video"] + entries
+        b.status = "Comparing the pictures..."
+        sims = picsearch.similarity(path, [e.get("thumb") for e in entries if e.get("kind") == "video" and "match" not in e])
+        for e in entries:
+            if "match" not in e:
+                e["match"] = round(sims.get(e.get("thumb"), 0.0), 2)
+        order = sorted(range(len(entries)), key=lambda i: (-(entries[i]["match"] >= 0.45) * entries[i]["match"], i))
+        for i in order:
+            b.add(entries[i])
+        if not entries:
+            b.error = sub.error or "Nothing was found for the text in this picture."
+    except Exception as ex:
+        b.error = clean_error(ex)
+    finally:
+        b.done = True
+
+
 class _QuietLogger:
     def debug(self, msg):
         pass
@@ -878,7 +956,10 @@ def clean_error(ex):
 
 
 # (code, friendly message) - the messages are translated in the interface
+WHOLE = ("This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, "
+         "so nothing is downloaded that you did not choose.")
 ERROR_RULES = [
+    ("whole", (WHOLE,), WHOLE),
     ("incomplete", (partget.INCOMPLETE,),
      "The video site stopped sending this part before it was complete. The app will try again automatically."),
     ("part", ("starts after the end",), "The chosen part starts after the end of this video."),
@@ -1572,6 +1653,7 @@ class Manager:
             if fp:
                 job.filepath = fp
 
+        account_cookies(s, job.url, opts, no_cookies)
         opts.update({"progress_hooks": [hook], "postprocessor_hooks": [pp_hook],
                      "logger": JobLogger(job), "quiet": True, "noprogress": True})
         sleep = float(s.get("sleep_interval") or 0)
@@ -1587,7 +1669,10 @@ class Manager:
                 hops += 1
             if job.stop_reason:
                 raise DownloadCancelled()
-            if info.get("_type") in ("playlist", "multi_video") and self._split_playlist(job, s, info):
+            if info.get("_type") in ("playlist", "multi_video") and not job.opts.get("whole"):
+                if self._is_listing(info):
+                    raise RuntimeError(WHOLE)
+            elif info.get("_type") in ("playlist", "multi_video") and self._split_playlist(job, s, info):
                 return info
             vid = info.get("id") or job.vid
             job.vid = vid
@@ -1677,6 +1762,13 @@ class Manager:
                 return None
             os.remove(p)
         return span
+
+    @staticmethod
+    def _is_listing(info):
+        """A channel or playlist (many separate videos), not one post that holds a few clips."""
+        u = (info.get("webpage_url") or info.get("original_url") or "").lower()
+        return bool(re.search(r"[?&]list=|/playlist|/@[^/]+/?(videos|streams|shorts|featured)?/?$|/channel/|/c/|/user/", u)) \
+            or info.get("_type") == "playlist" and info.get("extractor_key") in ("YoutubeTab", "TikTokUser", "InstagramUser")
 
     def _split_playlist(self, job, s, info):
         """The link is a whole channel or playlist: queue its videos one by one, so each is tracked, skipped when
@@ -2196,6 +2288,7 @@ def known_paths():
     for j in manager.list():
         if j.get("filepath"):
             out.add(os.path.normcase(os.path.abspath(j["filepath"])))
+    out |= _tool_outputs                                   # results of Tools (converted, compressed...)
     for d in scan_state.get("duplicates") or []:          # extra copies found by the library scan
         out.add(os.path.normcase(os.path.abspath(d["copy"])))
     return out
@@ -2252,6 +2345,87 @@ def channel_files(key):
                                         FROM downloads WHERE channel_id=? ORDER BY upload_date DESC, created DESC""",
                                      (key,)).fetchall()
     return [{**dict(r), "exists": bool(r["filepath"] and os.path.isfile(r["filepath"]))} for r in rows]
+
+
+def pick_files(initial):
+    """Native dialog to choose any number of files."""
+    initial = initial if initial and os.path.isdir(initial) else os.path.expanduser("~")
+    if IS_MAC:
+        out = subprocess.run(["osascript", "-e", 'set f to choose file with prompt "Choose files" with multiple selections allowed',
+                              "-e", 'set o to ""', "-e", 'repeat with x in f', "-e", 'set o to o & POSIX path of x & linefeed',
+                              "-e", 'end repeat', "-e", 'return o'], capture_output=True, text=True)
+        return [x for x in out.stdout.splitlines() if x.strip()]
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".txt")
+    os.close(fd)
+    cmd = [sys.executable] if paths.FROZEN else [sys.executable.replace("pythonw.exe", "python.exe"),
+                                                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py")]
+    try:
+        subprocess.run(cmd + ["--pick-files", initial, tmp], creationflags=NOWINDOW, timeout=1800)
+        with open(tmp, encoding="utf-8") as f:
+            return [x for x in f.read().splitlines() if x.strip()]
+    except Exception:
+        return []
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def file_infos(files):
+    import tools
+    out = []
+    for f in files or []:
+        if isinstance(f, str) and os.path.isfile(f):
+            out.append({"path": f, "name": os.path.basename(f), "size": os.path.getsize(f), "kind": tools.kind_of(f)})
+    return out
+
+
+_tool_outputs = set()
+
+
+def tool_done(job):
+    """A tool finished: its result can be played, and a sound taken from a downloaded video joins the library."""
+    if job.dest:
+        _tool_outputs.add(os.path.normcase(os.path.abspath(job.dest)))
+    rec = job.opts.get("record")
+    if rec and job.dest and os.path.isfile(job.dest):
+        library.record(rec.get("vid"), rec.get("mode") or "audio", filepath=job.dest, title=rec.get("title"),
+                       channel_id=rec.get("channel_id"), channel=rec.get("channel"), source="converted")
+
+
+def companion(path, want, vid=None, options=None):
+    """You have the video: make its sound (on this computer, no download needed).
+    You have the sound: download the video."""
+    import tools
+    options = options or {}
+    with library._lock:
+        row = library._db().execute("SELECT video_id, mode, filepath, title, channel_id, channel, extractor FROM downloads "
+                                    "WHERE filepath=? OR (video_id=? AND video_id IS NOT NULL) ORDER BY mode='video' DESC",
+                                    (path or "", vid or "")).fetchone()
+    if not row:
+        return {"error": "This file is not in the library."}
+    row = dict(row)
+    if want == "audio":
+        src = row["filepath"] if row["mode"] == "video" else None
+        if not src or not os.path.isfile(src):
+            return {"error": "The video file was not found."}
+        fmt = options.get("audio_format") or settings.get().get("audio_format") or "mp3"
+        fmt = "m4a" if fmt in ("aac", "original") else fmt
+        ids = tools.manager.add("audio", [src], {"target": fmt, "quality": "best", "record": {
+            "vid": row["video_id"], "mode": "audio", "title": row["title"], "channel_id": row["channel_id"], "channel": row["channel"]}})
+        return {"ok": True, "tool": ids, "local": True}
+    vid = row["video_id"] or vid
+    if not vid or len(vid) != 11 or (row.get("extractor") or "youtube").lower() not in ("youtube", ""):
+        url = next((j.get("url") for j in manager.list() if j.get("vid") == vid and j.get("url")), None)
+    else:
+        url = f"https://www.youtube.com/watch?v={vid}"
+    if not url:
+        return {"error": "The address of this video is not known. Find it in Browse to download the video."}
+    r = manager.add([{"url": url, "title": row["title"], "vid": vid, "channel_id": row["channel_id"], "channel": row["channel"]}],
+                    {"mode": "video", **{k: v for k, v in options.items() if k.startswith("video_")}})
+    return {"ok": True, **r}
 
 
 def forget_channel(key, delete=False):
