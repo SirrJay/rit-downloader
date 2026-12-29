@@ -572,6 +572,7 @@ def cookies_file():
 # ---- tools: convert, compress, resize ----------------------------------------------------
 import tools  # noqa: E402
 import browserctl  # noqa: E402
+browserctl.APP_ORIGIN[0] = APP_URL.rstrip("/")       # the app's page shows the sites inside the app
 import picsearch  # noqa: E402
 
 tools.on_done = E.tool_done
@@ -638,6 +639,49 @@ def _upload(limit):
     return path
 
 
+# ---- music separation engine (an add-on, installed when the user asks) ---------------------
+import stems  # noqa: E402
+
+
+@app.get("/api/stems/status")
+def stems_status():
+    return jsonify(stems.status())
+
+
+@app.post("/api/stems/folder")
+def stems_folder():
+    p = ((request.get_json() or {}).get("folder") or "").strip()
+    if not p or not os.path.isabs(p):
+        return jsonify(error="Choose a folder."), 400
+    if stems.status()["installing"]:
+        return jsonify(error="Wait for the installation to finish."), 400
+    c = stems._conf()
+    c["stems_dir"] = p
+    stems._save_conf(c)
+    return jsonify(stems.status())
+
+
+@app.post("/api/stems/install")
+def stems_install():
+    stems.install()
+    return jsonify(ok=True)
+
+
+@app.post("/api/stems/cancel")
+def stems_cancel():
+    stems.cancel_install()
+    return jsonify(ok=True)
+
+
+@app.post("/api/stems/remove")
+def stems_remove():
+    try:
+        stems.remove()
+    except RuntimeError as ex:
+        return jsonify(error=str(ex)), 400
+    return jsonify(ok=True)
+
+
 @app.post("/api/tools/upload")
 def tools_upload():
     return jsonify(files=E.file_infos([_upload(20 << 30)]))
@@ -690,6 +734,34 @@ def accounts():
         E.settings.update({"accounts_seen": seen})
     return jsonify(status=st, sites={k: {"name": v[0], "url": v[1]} for k, v in browserctl.SITES.items()},
                    browser=bool(browserctl.browser_path()), used=seen, error=browserctl.last_error[0])
+
+
+@app.post("/api/accounts/view")
+def accounts_view():
+    """A site inside the app: where the page connects to show it (the app's own private browser profile)."""
+    site = (request.get_json() or {}).get("site")
+    if site not in browserctl.SITES:
+        abort(400)
+    try:
+        v = browserctl.view(site)
+    except Exception as ex:
+        return jsonify(error=str(ex) or "The browser could not be started."), 400
+    v["downloads"] = os.path.join(E.settings.get()["download_dir"], "Rit Accounts")
+    return jsonify(v)
+
+
+@app.post("/api/accounts/ping")
+def accounts_ping():
+    browserctl.touch()
+    return jsonify(ok=True)
+
+
+@app.post("/api/accounts/closeview")
+def accounts_closeview():
+    site = (request.get_json() or {}).get("site")
+    if site in browserctl.SITES:
+        browserctl.close_view(site)
+    return jsonify(ok=True)
 
 
 @app.post("/api/accounts/open")

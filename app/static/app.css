@@ -566,6 +566,12 @@ b.matchtag { position: static; padding: 0 5px; }
 /* ---------- 1.9: Tools */
 .tools-wrap, .acc-wrap { display: flex; flex-direction: column; gap: 14px; max-width: 1180px; margin: 0 auto; }
 .tl-head { padding: 10px; }
+.tl-engine { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: var(--surface2); }
+.tl-engine.ok { border-color: color-mix(in srgb, var(--ok, #3fb950) 60%, var(--line)); }
+.tl-engine b { display: block; margin-bottom: 4px; }
+.tl-engine .inline { margin-top: 8px; flex-wrap: wrap; }
+.tl-engine code { font-size: 12px; word-break: break-all; }
+.tl-outs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .tl-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .tl-mode { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); color: var(--text); font: inherit; cursor: pointer; }
@@ -613,8 +619,8 @@ body.dropping .tl-drop { border-color: var(--accent); }
 .tl-jt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .tl-job .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 5px; background: var(--surface3); color: var(--muted); }
 .tl-job .jerr { color: var(--bad); font-size: 12px; }
-.tl-job .prog { height: 4px; border-radius: 3px; background: var(--surface3); overflow: hidden; }
-.tl-job .prog i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.tl-job .prog, .tl-engine .prog { margin-top: 6px; height: 4px; border-radius: 3px; background: var(--surface3); overflow: hidden; }
+.tl-job .prog i, .tl-engine .prog i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
 .tl-job .acts2 { display: flex; gap: 4px; flex: none; }
 .tabs button.busy::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
@@ -656,3 +662,43 @@ body.dropping .tl-drop { border-color: var(--accent); }
 .tabs button { white-space: nowrap; }
 @media (max-width: 1280px) { .topbar { gap: 14px; } .tabs button { padding: 8px 10px; } .sys { font-size: 12px; } }
 @media (max-width: 1080px) { .brand span { display: none; } .tabs { gap: 2px; } .tabs button { padding: 7px 8px; font-size: 13px; } }
+
+/* ---------- 1.10: social sites inside the app (Accounts) */
+#view-accounts.site-open .acc-head { display: none; }
+.acc-view { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.ib-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface2); }
+.ib-site { display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-size: 13.5px; white-space: nowrap; }
+.ib-site .acc-logo { width: 22px; height: 22px; }
+.ib-site .acc-logo svg { width: 100%; height: 100%; }
+.ib-url { flex: 1; min-width: 120px; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; }
+.ib-url:focus { border-color: var(--accent); outline: none; }
+.ib-acct { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.ib-acct .acc-state.on { color: var(--ok); }
+.ib-pages { display: flex; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.ib-ptab { display: inline-flex; gap: 6px; align-items: center; max-width: 260px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ib-ptab.on { color: var(--text); border-color: var(--accent); }
+.ib-ptab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-ptab i { font-style: normal; opacity: .6; }
+.ib-ptab i:hover { opacity: 1; }
+.ib-view { position: relative; flex: none; min-height: 320px; background: #fff; overflow: hidden; outline: none; }
+.ib-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; user-select: none; -webkit-user-drag: none; cursor: default; }
+.ib-img:not([src]) { visibility: hidden; }
+.ib-key { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; pointer-events: none; }
+.ib-wait { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center;
+  background: var(--surface); color: var(--muted); font-size: 14px; text-align: center; padding: 20px; }
+.ib-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: ib-spin .8s linear infinite; }
+@keyframes ib-spin { to { transform: rotate(360deg); } }
+.ib-menu { position: absolute; z-index: 5; min-width: 220px; display: flex; flex-direction: column; padding: 4px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.ib-menu button { text-align: left; padding: 7px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; border-radius: 6px; cursor: pointer; }
+.ib-menu button:hover { background: var(--surface2); }
+.ib-pop { position: fixed; z-index: 60; width: 430px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.ib-pop .u { font-size: 12px; color: var(--muted); word-break: break-all; }
+.ib-pop .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.acc-x { margin-left: 4px; font-size: 11px; opacity: .6; padding: 0 3px; border-radius: 4px; font-weight: 400; }
+.acc-x:hover { opacity: 1; background: var(--surface3); }
+.acc-open { font-size: 11.5px; color: var(--ok); }
+@media (max-width: 900px) { .ib-site b, .ib-acct .acc-state { display: none; } }
+main:has(#view-accounts.on.site-open) { overflow: hidden; }
+#view-accounts.site-open { padding-bottom: 0; }

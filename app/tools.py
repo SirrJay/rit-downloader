@@ -21,6 +21,7 @@ import time
 import uuid
 import zipfile
 
+import docs
 import partget
 import paths
 
@@ -49,6 +50,8 @@ def kind_of(path):
         return "image"
     if ext in AUDIO_EXT:
         return "audio"
+    if ext in docs.DOC_EXT:
+        return "document"
     if ext in VIDEO_EXT:
         return "video"
     return "other"
@@ -81,6 +84,18 @@ def probe(path):
 
 
 _encoders = {}
+_filters = {}
+
+
+def has_filter(name):
+    if not _filters:
+        try:
+            out = subprocess.run([_ff("ffmpeg"), "-hide_banner", "-filters"], capture_output=True, text=True,
+                                 creationflags=NOWINDOW, timeout=30).stdout
+            _filters.update({ln.split()[1]: True for ln in out.splitlines() if ln[:1] == " " and len(ln.split()) > 2})
+        except Exception:
+            pass
+    return bool(_filters.get(name))
 
 
 def has_encoder(name):
@@ -114,6 +129,7 @@ class ToolJob:
         self.kind, self.src, self.opts, self.target = kind, src, dict(opts or {}), target
         self.status, self.stage, self.percent, self.error = "queued", "Waiting", 0.0, None
         self.dest, self.size_in, self.size_out, self.note = None, None, None, None
+        self.outputs = []          # several results (separated stems): each can be played
         self.created, self.finished = time.time(), None
         self.cancel = False
         try:
@@ -123,8 +139,8 @@ class ToolJob:
 
     def public(self):
         return {k: getattr(self, k) for k in ("id", "kind", "src", "target", "status", "stage", "percent", "error",
-                                                 "dest", "size_in", "size_out", "note", "created", "finished")} | \
-            {"name": os.path.basename(self.src), "opts": self.opts}
+                                                 "dest", "size_in", "size_out", "note", "created", "finished", "outputs")} | \
+            {"name": os.path.basename(self.src), "opts": {k: v for k, v in self.opts.items() if k != "password"}}
 
 
 class Manager:
@@ -139,18 +155,32 @@ class Manager:
         opts = dict(opts or {})
         new = []
         targets = [t for t in (opts.get("targets") or []) if t] or [None]
+        if kind == "pdf" and opts.get("action") == "merge":
+            ok = [f for f in files if isinstance(f, str) and os.path.isfile(f)
+                  and (f.lower().endswith(".pdf") or kind_of(f) == "image")]
+            new = [ToolJob(kind, ok[0], opts | {"files": ok}, "pdf")] if len(ok) >= 2 else []
+            files = []
         for f in files:
             if not isinstance(f, str) or not os.path.isfile(f):
                 continue
             k = kind_of(f)
             for t in (targets if kind == "convert" else [opts.get("target")]):
                 if kind == "convert":
-                    fits = {"image": IMAGE_TARGETS, "audio": AUDIO_TARGETS, "video": VIDEO_TARGETS + AUDIO_TARGETS}.get(k, [])
+                    fits = {"image": IMAGE_TARGETS + ["pdf"], "audio": AUDIO_TARGETS,
+                            "video": VIDEO_TARGETS + AUDIO_TARGETS}.get(k, [])
+                    if k == "document":
+                        g = docs.group_of(f)
+                        fits = [x for x in DOC_CONVERT if DOC_CONVERT[x] in docs.TARGETS.get(g, [])
+                                and not (DOC_CONVERT[x] == f.rsplit(".", 1)[-1].lower())]
                     if not t or t not in fits:
                         continue          # a picture cannot become a song: skip the pairs that make no sense
                 if kind == "resize" and k != "image":
                     continue
                 if kind == "audio" and k not in ("video", "audio"):
+                    continue
+                if kind == "pdf" and not f.lower().endswith(".pdf"):
+                    continue
+                if kind in ("stems", "studio") and k not in ("video", "audio"):
                     continue
                 new.append(ToolJob(kind, f, opts, t))
         with self.cv:
@@ -189,10 +219,8 @@ class Manager:
                 if job.cancel:
                     raise Cancelled()
                 job.status, job.stage, job.percent = "done", "Done", 100
-                try:
+                if job.dest and os.path.isfile(job.dest):
                     job.size_out = os.path.getsize(job.dest)
-                except (OSError, TypeError):
-                    pass
                 if on_done:
                     try:
                         on_done(job)
@@ -236,6 +264,10 @@ def _out_folder(job):
 
 
 SUFFIX = {"compress": "compressed", "resize": "resized"}
+# document choices in Convert -> what docs.convert makes ("pages-png" keeps them apart from picture formats)
+DOC_CONVERT = {"pdf": "pdf", "docx": "docx", "doc": "doc", "odt": "odt", "rtf": "rtf", "txt": "txt", "html": "html",
+               "pptx": "pptx", "ppt": "ppt", "odp": "odp", "xlsx": "xlsx", "xls": "xls", "ods": "ods", "csv": "csv",
+               "pages-png": "png", "pages-jpg": "jpg"}
 
 
 def _dest(job, ext):
@@ -249,14 +281,117 @@ def run(job):
     k = kind_of(job.src)
     if job.kind == "resize":
         return resize_image(job)
+    if job.kind == "pdf":
+        return pdf_tool(job)
+    if job.kind == "stems":
+        return separate(job)
+    if job.kind == "studio":
+        return studio(job)
     if job.kind == "compress":
+        if job.src.lower().endswith(".pdf"):
+            return compress_pdf(job)
         return {"image": compress_image, "audio": compress_audio, "video": compress_video}.get(k, compress_zip)(job)
     if job.kind == "audio":
         job.target = job.opts.get("target") or "mp3"
         return convert_media(job, k)
+    if k == "document":
+        return convert_doc(job)
     if k == "image":
+        if job.target == "pdf":
+            job.dest = _dest(job, "pdf")
+            job.stage = "Converting..."
+            docs.image_to_pdf(job.src, job.dest)
+            return
         return convert_image(job)
     return convert_media(job, k)
+
+
+# --------------------------------------------------------------------------- documents and PDF tools
+def _progress(job, lo=0.0, hi=100.0):
+    def report(pct):
+        if job.cancel:
+            raise Cancelled()
+        job.percent = round(lo + (hi - lo) * max(0.0, min(100.0, pct)) / 100, 1)
+    return report
+
+
+def _stage(job):
+    def say(text):
+        if job.cancel:
+            raise Cancelled()
+        job.stage = text
+    return say
+
+
+def _folder_size(folder):
+    return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(folder) for f in fs)
+
+
+def _unique_folder(parent, name):
+    p, n = os.path.join(parent, name), 2
+    while os.path.exists(p):
+        p = os.path.join(parent, f"{name} ({n})")
+        n += 1
+    return p
+
+
+def convert_doc(job):
+    t = DOC_CONVERT.get(job.target or "", job.target)
+    stem = os.path.splitext(os.path.basename(job.src))[0]
+    if t in ("png", "jpg"):
+        job.dest = _unique_folder(_out_folder(job), f"{stem} (pages)")
+    else:
+        job.dest = _dest(job, t)
+    job.stage = "Converting..."
+    try:
+        job.note = docs.convert(job.src, job.dest, t, progress=_progress(job), stage=_stage(job))
+    except Exception:
+        if os.path.isdir(job.dest or ""):
+            shutil.rmtree(job.dest, ignore_errors=True)
+        raise
+    if os.path.isdir(job.dest):
+        job.size_out = _folder_size(job.dest)
+
+
+def compress_pdf(job):
+    job.stage = "Compressing..."
+    job.dest = _dest(job, "pdf")
+    o = job.opts
+    job.note = docs.compress(job.src, job.dest, target_bytes=None if o.get("percent") else _target_bytes(job),
+                             percent=float(o["percent"]) if o.get("percent") else None)
+
+
+def pdf_tool(job):
+    act = job.opts.get("action") or "merge"
+    stem = os.path.splitext(os.path.basename(job.src))[0]
+    folder = _out_folder(job)
+    if act == "merge":
+        job.stage = "Joining..."
+        files = job.opts.get("files") or [job.src]
+        job.dest = unique_path(folder, f"{stem} (joined)", "pdf")
+        n = docs.merge(files, job.dest)
+        job.note = f"{len(files)} files, {n} pages"
+    elif act == "split":
+        job.stage = "Splitting..."
+        job.dest = _unique_folder(folder, f"{stem} (split)")
+        try:
+            n = docs.split(job.src, job.dest, job.opts.get("ranges") or "")
+        except Exception:
+            shutil.rmtree(job.dest, ignore_errors=True)
+            raise
+        job.size_out = _folder_size(job.dest)
+        job.note = f"{n} PDF files" if n != 1 else "1 PDF file"
+    elif act == "protect":
+        job.stage = "Adding the password..."
+        job.dest = unique_path(folder, f"{stem} (protected)", "pdf")
+        docs.protect(job.src, job.dest, job.opts.get("password") or "")
+        job.note = "Opens only with the password (AES-256)"
+    elif act == "unlock":
+        job.stage = "Removing the password..."
+        job.dest = unique_path(folder, f"{stem} (unlocked)", "pdf")
+        docs.unlock(job.src, job.dest, job.opts.get("password") or "")
+    else:
+        raise RuntimeError("Unknown PDF tool.")
 
 
 # --------------------------------------------------------------------------- ffmpeg runs with progress
@@ -660,6 +795,129 @@ def compress_zip(job):
     target = _target_bytes(job)
     size = os.path.getsize(job.dest)
     job.note = "Packed into a ZIP file" + (" (this kind of file cannot be made as small as you chose)" if target and size > target else "")
+
+
+# --------------------------------------------------------------------------- music separation
+def separate(job):
+    import stems
+    stem = os.path.splitext(os.path.basename(job.src))[0]
+    job.dest = _unique_folder(_out_folder(job), f"{stem} (separated)")
+
+    def report(stage=None, percent=None):
+        if stage:
+            job.stage = stage
+        if percent is not None:
+            job.percent = float(percent)
+    try:
+        files, note = stems.separate(job.src, job.dest, stem, job.opts, report, lambda: job.cancel)
+    except Exception:
+        if os.path.isdir(job.dest) and not os.listdir(job.dest):
+            os.rmdir(job.dest)
+        raise
+    if job.cancel:
+        if os.path.isdir(job.dest) and not os.listdir(job.dest):
+            os.rmdir(job.dest)
+        raise Cancelled()
+    job.outputs, job.note = files, note
+    job.size_out = _folder_size(job.dest)
+
+
+# --------------------------------------------------------------------------- audio studio: key, speed, loudness, noise
+LOUDNESS = {"stream": (-14, -1.0), "podcast": (-16, -1.0), "broadcast": (-23, -2.0), "loud": (-9, -0.5)}
+
+
+def _atempo(f):
+    """atempo takes 0.5 to 2 at a time: chain it for bigger changes."""
+    out = []
+    while f > 2.0:
+        out.append("atempo=2.0")
+        f /= 2.0
+    while f < 0.5:
+        out.append("atempo=0.5")
+        f /= 0.5
+    if abs(f - 1) > 1e-6:
+        out.append(f"atempo={f:.6f}")
+    return out
+
+
+def _studio_chain(o, rate):
+    semis = max(-12.0, min(12.0, float(o.get("semitones") or 0)))
+    tempo = max(0.25, min(4.0, float(o.get("tempo") or 100) / 100))
+    chain, parts = [], []
+    noise = o.get("denoise") or ""
+    if noise:
+        chain += ["highpass=f=60"] + (["afftdn=nr=12:nf=-50:tn=1"] if noise == "light" else ["afftdn=nr=24:nf=-42:tn=1",
+                                                                                               "afftdn=nr=10:nf=-50"])
+        parts.append("less noise")
+    if semis or abs(tempo - 1) > 1e-6:
+        ratio = 2 ** (semis / 12)
+        if has_filter("rubberband"):
+            chain.append(f"rubberband=tempo={tempo:.6f}:pitch={ratio:.6f}:pitchq=quality:channels=together:"
+                         f"formant={'preserved' if o.get('voice') else 'shifted'}:transients=mixed:window=standard")
+        else:                                   # resample for the key, then put the speed back
+            chain += [f"asetrate={rate * ratio:.3f}", f"aresample={rate}:resampler=soxr"] + _atempo(tempo / ratio)
+        if semis:
+            parts.append(("key +" if semis > 0 else "key ") + (f"{semis:g}"))
+        if abs(tempo - 1) > 1e-6:
+            parts.append(f"{tempo * 100:g}% speed")
+    return chain, tempo, parts
+
+
+def studio(job):
+    o = job.opts
+    info = probe(job.src)
+    a, v, dur = info["a"], info["v"], info["duration"]
+    if not a:
+        raise RuntimeError("This file has no sound.")
+    rate = int(a.get("sample_rate") or 44100)
+    chain, tempo, parts = _studio_chain(o, rate)
+    loud = LOUDNESS.get(o.get("loudness") or "")
+    if not chain and not loud:
+        raise RuntimeError("Choose at least one change.")
+    ext = job.src.rsplit(".", 1)[-1].lower()
+    fmt = o.get("fmt") or ""
+    if v and not fmt:
+        out_ext = ext if ext in ("mp4", "mkv", "mov", "webm") else "mp4"
+    else:
+        out_ext = fmt or (ext if ext in AUDIO_TARGETS else "flac")
+        v = None if out_ext in AUDIO_TARGETS else v
+    out_len = dur / tempo if dur else 0
+    lo = 0.0
+    if loud:                                             # two passes: measure, then set it exactly
+        lufs, tp = loud
+        job.stage = "Measuring the loudness..."
+        cmd = [_ff("ffmpeg"), "-hide_banner", "-nostdin", "-i", job.src, "-map", "0:a:0", "-vn",
+               "-af", ",".join(chain + [f"loudnorm=I={lufs}:TP={tp}:LRA=11:print_format=json"]), "-f", "null", "-"]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           creationflags=NOWINDOW, timeout=max(600, dur * 4))
+        if job.cancel:
+            raise Cancelled()
+        m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr or "")
+        if not m:
+            raise RuntimeError("The loudness could not be measured.")
+        mm = json.loads(m.group(0))
+        if float(mm.get("input_i", "-70")) <= -70:
+            raise RuntimeError("This file is silent.")
+        chain = chain + [f"loudnorm=I={lufs}:TP={tp}:LRA=11:measured_I={mm['input_i']}:measured_TP={mm['input_tp']}:"
+                         f"measured_LRA={mm['input_lra']}:measured_thresh={mm['input_thresh']}:offset={mm['target_offset']}:"
+                         f"linear=true", f"aresample={rate}:resampler=soxr"]
+        parts.append(f"{lufs} LUFS")
+        lo = 30.0
+    stem = os.path.splitext(os.path.basename(job.src))[0]
+    job.dest = unique_path(_out_folder(job), f"{stem} ({', '.join(parts)})", out_ext)
+    args = ["-i", job.src, "-map_metadata", "0"]
+    if v:
+        args += ["-map", "0:v:0", "-map", "0:a:0"]
+        if abs(tempo - 1) > 1e-6:                        # the picture follows the new speed
+            args += ["-filter:v", f"setpts=PTS/{tempo:.6f}"] + _video_encoder(out_ext, "best")
+        else:
+            args += ["-c:v", "copy"]
+    else:
+        args += ["-map", "0:a:0", "-vn"]
+    args += ["-af", ",".join(chain)] + _audio_args(out_ext, a, "best")
+    args += ({"m4a": ["-f", "ipod"], "aac": ["-f", "adts"]}.get(out_ext, [])) + [job.dest]
+    _ffmpeg(job, args, out_len, lo=lo, stage="Applying the changes...")
+    job.note = ", ".join(parts)
 
 
 on_done = None          # set by the server: called with each finished job (records new sound files in the library)

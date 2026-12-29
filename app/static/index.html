@@ -426,10 +426,13 @@
   <div class="tools-wrap">
     <div class="card tl-head">
       <div class="tl-modes" id="tlMode" role="tablist">
-        <button data-tm="convert" class="tl-mode on" role="tab"><b>🔄 Convert</b><small>Change the format of videos, songs and pictures</small></button>
+        <button data-tm="convert" class="tl-mode on" role="tab"><b>🔄 Convert</b><small>Change the format of videos, songs, pictures and documents (PDF to Word and more)</small></button>
         <button data-tm="compress" class="tl-mode" role="tab"><b>🗜 Compress to a size</b><small>Make files smaller, to the exact size you need</small></button>
         <button data-tm="resize" class="tl-mode" role="tab"><b>🖼 Resize pictures</b><small>Make pictures bigger or smaller, still sharp</small></button>
         <button data-tm="audio" class="tl-mode" role="tab"><b>🎵 Take out the sound</b><small>Save the sound of videos as audio files</small></button>
+        <button data-tm="pdf" class="tl-mode" role="tab"><b>📑 PDF tools</b><small>Join, split, lock or unlock PDF files</small></button>
+        <button data-tm="stems" class="tl-mode" role="tab"><b>🎤 Separate music</b><small>Vocals, instrumental, drums, bass, guitar and piano, each on its own</small></button>
+        <button data-tm="studio" class="tl-mode" role="tab"><b>🎚 Audio studio</b><small>Change the key or speed, even out the loudness, remove noise</small></button>
       </div>
     </div>
     <div class="tl-grid">
@@ -466,7 +469,15 @@
           <div class="chips tl-fmts" data-group="image" data-no-i18n>
             <button class="chip" data-f="jpg">JPG</button><button class="chip" data-f="png">PNG</button><button class="chip" data-f="webp">WebP</button>
             <button class="chip" data-f="avif">AVIF</button><button class="chip" data-f="bmp">BMP</button><button class="chip" data-f="tiff">TIFF</button>
-            <button class="chip" data-f="gif">GIF</button><button class="chip" data-f="ico">ICO</button>
+            <button class="chip" data-f="gif">GIF</button><button class="chip" data-f="ico">ICO</button><button class="chip" data-f="pdf">PDF</button>
+          </div>
+          <h4>Documents to</h4>
+          <div class="chips tl-fmts" data-group="document">
+            <button class="chip" data-f="docx" title="Microsoft Word document">Word (DOCX)</button><button class="chip" data-f="pdf">PDF</button>
+            <button class="chip" data-f="doc" title="Older Word document">Word 97-2003 (DOC)</button><button class="chip" data-f="odt">ODT</button>
+            <button class="chip" data-f="rtf">RTF</button><button class="chip" data-f="txt">Text (TXT)</button><button class="chip" data-f="html">Web page (HTML)</button>
+            <button class="chip" data-f="pptx">PowerPoint (PPTX)</button><button class="chip" data-f="xlsx">Excel (XLSX)</button><button class="chip" data-f="csv">CSV</button>
+            <button class="chip" data-f="pages-png">Pages as PNG</button><button class="chip" data-f="pages-jpg">Pages as JPG</button>
           </div>
           <p class="muted small">Choose one or more formats. Each file is made in every format that suits it.</p>
           <label class="field">Video size
@@ -482,6 +493,93 @@
             </select>
           </label>
           <p class="note">When the new format can hold the original sound and picture, they are copied as they are: nothing is lost and it takes seconds. Otherwise the file is converted at a quality you cannot tell from the original (or losslessly, for FLAC, WAV and PNG).</p>
+          <p class="note" id="tlDocNote">PDF to Word keeps the headings, fonts, colours, tables, lists and pictures, so you can edit it. Scanned pages stay pictures. Word, Excel and PowerPoint files are converted with Microsoft Office or LibreOffice when this computer has them, for the exact look.</p>
+        </div>
+
+        <div id="tlOptPdf" class="tl-opt hidden">
+          <label class="field">What to do
+            <select id="tlPdfAct">
+              <option value="merge">Join into one PDF (in the order of the list)</option>
+              <option value="split">Split into separate PDFs</option>
+              <option value="protect">Add a password</option>
+              <option value="unlock">Remove the password</option>
+            </select>
+          </label>
+          <div id="tlPdfRangesRow">
+            <label class="field">Pages <input type="text" id="tlPdfRanges" placeholder="1-3, 4, 5-"></label>
+            <p class="muted small">Each part becomes its own PDF, for example “1-3, 4, 5-”. Leave it empty for one PDF per page.</p>
+          </div>
+          <div id="tlPdfPwRow" class="hidden">
+            <label class="field">Password <input type="password" id="tlPdfPw" autocomplete="new-password"></label>
+            <p class="muted small" id="tlPdfPwNote"></p>
+          </div>
+          <p class="note" id="tlPdfNote"></p>
+        </div>
+
+        <div id="tlOptStems" class="tl-opt hidden">
+          <div class="tl-engine" id="tlEngine" data-no-i18n></div>
+          <label class="field">Separate into
+            <select id="tlStMode">
+              <option value="vocals">Vocals and instrumental (2 files)</option>
+              <option value="karaoke">Instrumental only, for karaoke (1 file)</option>
+              <option value="4">Vocals, drums, bass and other instruments (4 files)</option>
+              <option value="6">Vocals, drums, bass, guitar, piano and other (6 files)</option>
+            </select>
+          </label>
+          <label class="field">Quality
+            <select id="tlStQuality">
+              <option value="best">Best: the cleanest separation (recommended)</option>
+              <option value="fast">Fast: very good, about 3 times quicker</option>
+              <option value="max">Maximum: slowest, a little cleaner still</option>
+            </select>
+          </label>
+          <label class="field">Save as
+            <select id="tlStFmt">
+              <option value="flac">FLAC: lossless, 24-bit (recommended)</option>
+              <option value="wav">WAV: lossless, 32-bit float (for music software)</option>
+              <option value="mp3">MP3: 320 kb/s (smaller)</option>
+            </select>
+          </label>
+          <label class="toggle" id="tlStVideoRow"><input type="checkbox" id="tlStVideo"><span></span> For videos, also make a karaoke video (the picture with the instrumental)</label>
+          <p class="note">Separation uses Demucs, one of the best AI models for this (made by Meta), right on this computer: nothing is uploaded. The song is read without any loss and every part is saved in full quality. With Best, a 4-minute song can take up to 15 minutes, depending on your computer.</p>
+        </div>
+
+        <div id="tlOptStudio" class="tl-opt hidden">
+          <label class="field">Key (pitch)
+            <span class="inline"><input type="range" id="tlSdKey" min="-12" max="12" step="1" value="0"> <b id="tlSdKeyV" data-no-i18n></b></span>
+          </label>
+          <label class="field">Speed (the key stays the same)
+            <span class="inline"><input type="range" id="tlSdTempo" min="50" max="200" step="5" value="100"> <b id="tlSdTempoV" data-no-i18n>100%</b></span>
+          </label>
+          <div class="chips" id="tlSdPresets">
+            <button class="chip" data-key="0" data-tempo="100">Reset</button>
+            <button class="chip" data-key="-1" data-tempo="100">Key −1</button><button class="chip" data-key="1" data-tempo="100">Key +1</button>
+            <button class="chip" data-key="0" data-tempo="75">Slower, to practise</button><button class="chip" data-key="0" data-tempo="125">Faster</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="tlSdVoice"><span></span> Keep voices natural when the key changes</label>
+          <label class="field">Loudness
+            <select id="tlSdLoud">
+              <option value="">Keep it as it is</option>
+              <option value="stream">Streaming and phones (−14 LUFS)</option>
+              <option value="podcast">Podcasts, sermons and talks (−16 LUFS)</option>
+              <option value="broadcast">Radio and TV (−23 LUFS)</option>
+              <option value="loud">Loud, for parties (−9 LUFS)</option>
+            </select>
+          </label>
+          <label class="field">Background noise
+            <select id="tlSdNoise">
+              <option value="">Leave it</option>
+              <option value="light">Remove light noise (hiss, hum)</option>
+              <option value="strong">Remove strong noise (noisy recordings)</option>
+            </select>
+          </label>
+          <label class="field">Save as
+            <select id="tlSdFmt">
+              <option value="">The same format</option><option value="flac">FLAC (lossless)</option><option value="wav">WAV (uncompressed)</option>
+              <option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option>
+            </select>
+          </label>
+          <p class="note">The key and speed are changed with Rubber Band, the studio-grade engine, so the sound stays clean. Loudness is measured first, then set exactly (EBU R128), without squashing the music. Videos keep their picture; when the speed changes, the picture follows.</p>
         </div>
 
         <div id="tlOptCompress" class="tl-opt hidden">
@@ -576,12 +674,13 @@
       </div>
       <div class="acc-headopts">
         <label class="toggle"><input type="checkbox" data-set="use_accounts"><span></span> Use these sign-ins for downloads</label>
-        <p class="note">You type your password on the site itself, in the app's own private browser window. Rit Downloader never sees it, and your usual browser is not touched.</p>
+        <p class="note">Each site opens right here, inside Rit Downloader, in its own private browser. You type your password on the site itself: Rit Downloader never sees it, and your usual browser is not touched.</p>
       </div>
     </div>
     <div id="accNoBrowser" class="banner2 warn hidden"><span>Microsoft Edge, Google Chrome or Brave is needed for this. Install one of them, then come back.</span></div>
     <nav class="acc-tabs" id="accTabs" data-no-i18n></nav>
     <div class="card acc-panel" id="accPanel" data-no-i18n></div>
+    <div class="card acc-view hidden" id="accView" data-no-i18n></div>
   </div>
 </section>
 
@@ -897,6 +996,7 @@
 <script src="/static/app.js"></script>
 <script src="/static/links.js"></script>
 <script src="/static/player.js"></script>
+<script src="/static/inbrowser.js"></script>
 <script src="/static/tools.js"></script>
 </body>
 </html>

@@ -2,6 +2,13 @@
 
 Search YouTube (and other sites), load every video a person or channel has published, and download them one at a time or in bulk, as video or audio, in the quality you choose.
 
+## New in 1.10
+- **Accounts open inside the app.** YouTube, Facebook, Instagram, TikTok, X, Threads, WhatsApp, Snapchat and Vimeo each open in their own tab inside Rit Downloader, with no outside browser window. Back, forward, reload and the address bar work. Videos play with sound, pop-ups open as sub-tabs, and files you upload or download work. Right-click a video link (or press **⬇ Download**) to download it as video or audio, or **▶ Play** to play it in the app's player. Each site stays open while you use the rest of the app.
+- **Documents in Convert.** PDF to Word (DOCX) keeps the headings, fonts, colours, tables, lists and pictures, so you can edit the result. PDFs also become DOC, ODT, RTF, text, web pages, or one picture per page. Word, text, Markdown and web pages become PDF, DOCX, ODT, RTF, text or HTML. PowerPoint and Excel files become PDF and other formats. Pictures become PDF. Microsoft Office or LibreOffice is used when the computer has it, for the exact look. Otherwise the app converts on its own.
+- **PDF tools.** Join PDFs and pictures into one PDF, in the order you choose. Split a PDF by pages ("1-3, 5, 8-"). Add a password (AES-256) or remove one. **Compress to a size** now makes PDFs smaller while the text stays sharp.
+- **Separate music.** Split songs and videos into vocals and instrumental, instrumental only (karaoke), or 4 parts (vocals, drums, bass, other) or 6 parts (plus guitar and piano). It uses Demucs, an AI model made by Meta, on your own computer: nothing is uploaded. The music is read without loss and saved as FLAC 24-bit, WAV 32-bit float or MP3 320 kb/s. For videos it can also make a karaoke video. The engine is a free add-on of about 1.6 GB, installed once when you ask, in a folder you can choose, and removable at any time.
+- **Audio studio.** Change the key (±12 semitones) or the speed (50–200%, the key stays the same) with the studio-grade Rubber Band engine. Make files equally loud (EBU R128: streaming −14, podcasts and sermons −16, radio −23 LUFS), measured first and then set exactly. Remove hiss, hum or strong background noise. Videos keep their picture.
+
 ## Find a video from a picture
 - In **Browse > 📷 Picture**, drop, paste (Ctrl+V) or choose a screenshot or photo of a video: its title, the player, or a post that shares it.
 - The app reads the words in the picture on your computer, searches for them, and compares every result's picture with yours. The video that matches is put first and marked **✓ Match**.
@@ -16,7 +23,7 @@ Search YouTube (and other sites), load every video a person or channel has publi
 
 ## Accounts
 - The **Accounts** tab has a tab for YouTube, Facebook, Instagram, TikTok, X, Threads, WhatsApp, Snapchat and Vimeo, each with its logo and whether you are signed in.
-- **Sign in** opens the site in the app's own private browser window (Edge, Chrome or Brave). You type your password on the site itself. Rit Downloader never sees it, and your usual browser is not touched.
+- **Sign in** opens the site right inside the app, in its own private browser profile (Edge, Chrome or Brave runs hidden behind it). You type your password on the site itself. Rit Downloader never sees it, and your usual browser is not touched.
 - Videos you can see when signed in (private, members-only, age-restricted) then download without any extra steps. Turn this off with **Use these sign-ins for downloads**. **Sign out** removes the sign-in from the app.
 
 ## Fixed in 1.9.1

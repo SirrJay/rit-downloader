@@ -19,5 +19,20 @@ Brotli ............ MIT                                https://github.com/google
 mutagen ........... GPL v2+                            https://github.com/quodlibet/mutagen
 pycryptodomex ..... BSD / Public domain                https://github.com/Legrandin/pycryptodome
 requests / urllib3  Apache 2.0 / MIT                   https://github.com/psf/requests
+pillow-heif ....... BSD-3-Clause (libheif: LGPL v3)    https://github.com/bigcat88/pillow_heif
+pypdf ............. BSD-3-Clause                       https://github.com/py-pdf/pypdf
+pypdfium2 / PDFium  Apache 2.0 or BSD-3 / BSD-3        https://github.com/pypdfium2-team/pypdfium2
+python-docx ....... MIT                                https://github.com/python-openxml/python-docx
+mammoth ........... BSD-2-Clause                       https://github.com/mwilliamson/python-mammoth
+Markdown .......... BSD-3-Clause                       https://github.com/Python-Markdown/markdown
+lxml .............. BSD-3-Clause                       https://github.com/lxml/lxml
+cryptography ...... Apache 2.0 or BSD-3-Clause         https://github.com/pyca/cryptography
+
+The music separation add-on is not bundled. It is downloaded only when you choose to install it:
+Python (standalone) PSF License and others             https://github.com/astral-sh/python-build-standalone
+PyTorch ........... BSD-3-Clause                       https://github.com/pytorch/pytorch
+Demucs + models ... MIT                                https://github.com/facebookresearch/demucs
+Open-Unmix ........ MIT                                https://github.com/sigsep/open-unmix-pytorch
+NumPy, einops, julius, PyYAML, tqdm, OmegaConf: BSD / MIT / Apache 2.0 (see each project)
 
 The full license texts are available at the project pages above.

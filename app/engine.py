@@ -2387,8 +2387,9 @@ _tool_outputs = set()
 
 def tool_done(job):
     """A tool finished: its result can be played, and a sound taken from a downloaded video joins the library."""
-    if job.dest:
-        _tool_outputs.add(os.path.normcase(os.path.abspath(job.dest)))
+    for p in [job.dest] + list(getattr(job, "outputs", None) or []):
+        if p:
+            _tool_outputs.add(os.path.normcase(os.path.abspath(p)))
     rec = job.opts.get("record")
     if rec and job.dest and os.path.isfile(job.dest):
         library.record(rec.get("vid"), rec.get("mode") or "audio", filepath=job.dest, title=rec.get("title"),

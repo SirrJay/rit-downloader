@@ -95,8 +95,11 @@ def js_keys():
     # Tools and Accounts
     tsrc = open(os.path.join(STATIC, "tools.js"), encoding="utf-8").read()
     keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', tsrc)
-    for block in ("HELP", "TIPS", "ST"):
+    for block in ("HELP", "TIPS", "ST", "PDF_NOTE", "PDFW", "STEM"):
         keys += re.findall(r':\s*"([^"]+)"', re.search(r"const " + block + r" = \{(.*?)\};", tsrc, re.S).group(1))
+    # the sites shown inside the app (Accounts)
+    isrc = open(os.path.join(STATIC, "inbrowser.js"), encoding="utf-8").read()
+    keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', isrc)
     keys += re.findall(r'"([^"]+)"', re.search(r"const DROP = \{(.*?)\};", tsrc, re.S).group(1))
     return keys
 
@@ -111,7 +114,11 @@ EXTRA = ["Results for your picture", "Reading the text in the picture...", "Sear
          "This link is a whole channel or playlist. Open it in Browse (Paste a link) and choose the videos you want, "
          "so nothing is downloaded that you did not choose.",
          "Analysing (pass 1 of 2)...", "Compressing (pass 2 of 2)...",
-         "Sound copied without re-encoding (no quality lost)", "Picture copied without re-encoding (no quality lost)"]
+         "Sound copied without re-encoding (no quality lost)", "Picture copied without re-encoding (no quality lost)",
+         # 1.10: documents and the separation engine
+         "Converting with Microsoft Word...", "Converting with Microsoft Excel...", "Converting with Microsoft PowerPoint...",
+         "Downloading PyTorch (the largest part, about 250 MB)...", "Installing the separation engine...", "Converting...",
+         "1 page", "1 PDF file"]
 SAME_IN_ALL_TOOLS = {"MOV", "FLAC", "WAV", "360p", "MB", "8 MB", "10 MB", "50 MB", "100 MB", "500 KB", "1 MB", "4K", "JPG",
                      "PNG", "WebP", "AVIF", "Full HD", "HD"}
 
@@ -119,11 +126,13 @@ SAME_IN_ALL_TOOLS = {"MOV", "FLAC", "WAV", "360p", "MB", "8 MB", "10 MB", "50 MB
 def tools_keys():
     """Stages, notes and errors of app/tools.py and app/browserctl.py (plain strings only; numbers inside f-strings
     stay English)."""
-    src = "\n".join(open(os.path.join(ROOT, "app", f), encoding="utf-8").read() for f in ("tools.py", "browserctl.py"))
+    src = "\n".join(open(os.path.join(ROOT, "app", f), encoding="utf-8").read()
+                    for f in ("tools.py", "browserctl.py", "docs.py", "stems.py", "stems_worker.py"))
     keys = []
     for line in src.splitlines():
-        if any(x in line for x in (".stage", ".note", "RuntimeError(", "stage=")):
-            keys += [k for k in re.findall(r'(?<![f\w])"([A-Z][^"{]+)"', line) if " " in k or k.endswith("...")]
+        if any(x in line for x in (".stage", ".note", "RuntimeError(", "stage=", 'stage"]', "say(\"", 'return "', "note = (")):
+            keys += [k for k in re.findall(r'(?<![f\w])"([A-Z][^"{]+)"', line)
+                     if (" " in k or k.endswith("...")) and not k.endswith(": ")]
     return keys
 
 

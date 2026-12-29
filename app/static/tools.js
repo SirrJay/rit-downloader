@@ -5,16 +5,24 @@
 "use strict";
 const Tools = (() => {
   const T = { mode: "convert", files: [], fmts: new Set(), outDir: "", jobs: [], pollT: null, view: "" };
-  const KIND_ICON = { video: "🎬", audio: "🎵", image: "🖼", other: "📄" };
+  const KIND_ICON = { video: "🎬", audio: "🎵", image: "🖼", document: "📄", other: "📦" };
+  const MODES = ["convert", "compress", "resize", "audio", "pdf", "stems", "studio"];
+  const E = { st: null, t: null };          // the separation engine (add-on)
   const HELP = {
-    convert: "Change videos, songs and pictures to other formats, many at once. Nothing is lost when the new format can hold the original as it is.",
+    convert: "Change videos, songs, pictures and documents to other formats, many at once: PDF to Word, Word to PDF, pictures to PDF and more. Nothing is lost when the new format can hold the original as it is.",
+    pdf: "Join PDFs and pictures into one PDF, split a PDF into parts, or add or remove a password.",
+    stems: "Split songs into their parts: the voice, the instrumental (for karaoke), drums, bass, guitar, piano. AI separation, in full quality, on this computer.",
+    studio: "Change the key or the speed of songs and videos, make them all equally loud, and clean up background noise.",
     compress: "Make videos, songs, pictures and other files smaller, to the size you choose, for WhatsApp, email or a phone.",
     resize: "Make pictures bigger or smaller without losing sharpness. Many at once.",
     audio: "Save the sound of videos as audio files, in the best quality.",
   };
-  const NAME = { convert: "🔄 Convert", compress: "🗜 Compress to a size", resize: "🖼 Resize pictures", audio: "🎵 Take out the sound" };
+  const NAME = { convert: "🔄 Convert", compress: "🗜 Compress to a size", resize: "🖼 Resize pictures", audio: "🎵 Take out the sound", pdf: "📑 PDF tools", stems: "🎤 Separate music", studio: "🎚 Audio studio" };
   const DROP = {          // what each tool takes, said in the drop area
-    convert: ["Drop videos, songs or pictures to convert", "MP4, MKV, MOV, WebM, AVI, MP3, WAV, FLAC, JPG, PNG, HEIC, GIF and more. As many as you like."],
+    convert: ["Drop videos, songs, pictures or documents to convert", "MP4, MKV, MOV, MP3, WAV, FLAC, JPG, PNG, HEIC, PDF, Word, Excel, PowerPoint and more. As many as you like."],
+    pdf: ["Drop PDF files (and pictures to join)", "To join, put them in the order you want with the ▲ ▼ buttons."],
+    stems: ["Drop the songs or videos to separate", "MP3, M4A, FLAC, WAV, OGG, MP4, MKV and more. Songs you downloaded work too."],
+    studio: ["Drop the songs, recordings or videos to change", "MP3, M4A, FLAC, WAV, MP4, MKV and more. As many as you like."],
     compress: ["Drop the files you want to make smaller", "Videos, songs, pictures, documents or any other file. As many as you like."],
     resize: ["Drop the pictures you want to resize", "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving."],
     audio: ["Drop the videos to take the sound from", "MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format."],
@@ -48,8 +56,9 @@ const Tools = (() => {
   }
   function suits(f) {
     if (T.mode === "resize") return f.kind === "image";
-    if (T.mode === "audio") return f.kind === "video" || f.kind === "audio";
+    if (["audio", "stems", "studio"].includes(T.mode)) return f.kind === "video" || f.kind === "audio";
     if (T.mode === "convert") return f.kind !== "other";
+    if (T.mode === "pdf") return /\.pdf$/i.test(f.name) || ($("#tlPdfAct").value === "merge" && f.kind === "image");
     return true;
   }
   function renderFiles() {
@@ -61,6 +70,8 @@ const Tools = (() => {
     box.innerHTML = T.files.map((f, i) => `<div class="tl-file${suits(f) ? "" : " off"}" title="${esc(f.path)}">
       <span class="tl-fi">${KIND_ICON[f.kind] || "📄"}</span><span class="tl-fn">${esc(f.name)}</span>
       <span class="tl-fs muted small">${esc(fmtB(f.size))}</span>
+      ${T.mode === "pdf" && T.files.length > 1 ? `<button class="btn ghost icon sm" data-up="${i}" title="${esc(t("Move up"))}"${i ? "" : " disabled"}>▲</button>
+      <button class="btn ghost icon sm" data-dn="${i}" title="${esc(t("Move down"))}"${i < T.files.length - 1 ? "" : " disabled"}>▼</button>` : ""}
       <button class="btn ghost icon sm" data-rm="${i}" title="${esc(t("Remove from the list"))}">✕</button></div>`).join("");
     $("#tlClearFiles").classList.toggle("hidden", !T.files.length);
     updateStart();
@@ -70,11 +81,75 @@ const Tools = (() => {
   function setMode(m) {
     T.mode = m;
     $$("#tlMode button").forEach((b) => { b.classList.toggle("on", b.dataset.tm === m); b.setAttribute("aria-selected", b.dataset.tm === m); });
-    ["convert", "compress", "resize", "audio"].forEach((k) => $("#tlOpt" + k[0].toUpperCase() + k.slice(1)).classList.toggle("hidden", k !== m));
+    MODES.forEach((k) => $("#tlOpt" + k[0].toUpperCase() + k.slice(1)).classList.toggle("hidden", k !== m));
     $("#tlOptTitle").textContent = t(NAME[m]);
     $("#tlHelp").textContent = t(HELP[m]);
     $("#tlDropTitle").textContent = t(DROP[m][0]);
     $("#tlDropSub").textContent = t(DROP[m][1]);
+    pdfAct();
+    if (m === "stems") engine();
+  }
+  // ------------------------------------------------------------------ separation engine (add-on)
+  async function engine() {
+    clearTimeout(E.t);
+    try { E.st = await api("stems/status"); } catch { return; }
+    const s = E.st, box = $("#tlEngine");
+    const gb = (x) => x == null ? "" : (x >= 10 ? Math.round(x) : x.toFixed(1)) + " GB";
+    box.classList.toggle("ok", !!s.installed);
+    if (s.installing) {
+      box.innerHTML = `<b>${esc(t("Installing the separation engine..."))}</b>
+        <div class="muted small">${esc(t(s.stage || ""))} ${Math.round(s.percent || 0)}%</div>
+        <div class="prog"><i style="width:${Math.round(s.percent || 0)}%"></i></div>
+        <div class="inline"><button class="btn sm ghost" data-eng="cancel">${esc(t("Cancel"))}</button></div>`;
+    } else if (s.installed) {
+      box.innerHTML = `<b>✓ ${esc(t("The separation engine is ready"))}</b>
+        <div class="muted small">${esc(t("It works offline. The first separation in each quality also downloads its model once (80 to 320 MB)."))}</div>
+        <div class="inline"><code>${esc(s.folder)}</code><span class="lp-space"></span>
+        <button class="btn sm ghost" data-eng="remove">${esc(t("Remove the engine"))}</button></div>`;
+    } else {
+      const low = s.free_gb != null && s.free_gb < s.need_gb + 0.5;
+      box.innerHTML = `<b>${esc(t("Install the separation engine (once)"))}</b>
+        <div class="muted small">${esc(t("Separating music needs an AI engine that is not part of the app, because of its size: about 1.6 GB, downloaded once from PyTorch and Python's official sources. It runs only on this computer and can be removed at any time."))}</div>
+        ${s.error ? `<div class="jerr">${esc(t(s.error))}</div>` : ""}
+        <div class="muted small">${esc(t("Install to"))}: <code>${esc(s.folder)}</code> · ${esc(t("{n} free", { n: gb(s.free_gb) }))}</div>
+        ${low ? `<div class="jerr">${esc(t("There is not enough free space here. Choose a folder on another drive."))}</div>` : ""}
+        <div class="inline"><button class="btn sm primary" data-eng="install"${low ? " disabled" : ""}>${esc(t("Install the engine"))}</button>
+        <button class="btn sm" data-eng="folder">${esc(t("Choose another folder..."))}</button></div>`;
+    }
+    updateStart();
+    if (s.installing && T.mode === "stems") E.t = setTimeout(engine, 1000);
+  }
+  async function engineAct(a) {
+    if (a === "install") {
+      await api("stems/install", { folder: E.folder || E.st.folder }).catch((e) => toast(e.message, "bad"));
+    } else if (a === "cancel") await api("stems/cancel", {});
+    else if (a === "folder") {
+      toast(t("A folder picker opened. It may be behind this window."));
+      const r = await api("tools/folder", {}).catch(() => ({}));
+      if (r.path) { E.folder = r.path.replace(/[\\/]+$/, "") + (/[\\/]Rit Separation$/i.test(r.path) ? "" : (r.path.includes("\\") ? "\\" : "/") + "Rit Separation");
+        await api("stems/folder", { folder: E.folder }).catch((e) => toast(e.message, "bad")); }
+    } else if (a === "remove") {
+      if (!confirm(t("Remove the separation engine? Its folder goes to the Recycle Bin. You can install it again later."))) return;
+      await api("stems/remove", {}).catch((e) => toast(e.message, "bad"));
+    }
+    engine();
+  }
+  function studioLabels() {
+    const k = +$("#tlSdKey").value;
+    $("#tlSdKeyV").textContent = k === 0 ? t("Same key") : t("{n} semitones", { n: (k > 0 ? "+" : "") + k });
+    $("#tlSdTempoV").textContent = $("#tlSdTempo").value + "%";
+  }
+  const PDF_NOTE = {
+    merge: "PDFs and pictures are joined in the order of the list. Each picture becomes a page.",
+    split: "Your PDF stays as it is. The parts are saved in a new folder.",
+    protect: "The PDF opens only with this password (AES-256 encryption). Keep the password safe: it cannot be recovered.",
+    unlock: "Type the PDF's password. A copy without the password is made.",
+  };
+  function pdfAct() {
+    const a = $("#tlPdfAct").value;
+    $("#tlPdfRangesRow").classList.toggle("hidden", a !== "split");
+    $("#tlPdfPwRow").classList.toggle("hidden", a !== "protect" && a !== "unlock");
+    $("#tlPdfNote").textContent = t(PDF_NOTE[a]);
     renderFiles();
   }
   function rzMode() {
@@ -94,10 +169,15 @@ const Tools = (() => {
     const ok = T.files.filter(suits);
     let can = ok.length > 0;
     if (T.mode === "convert") can = ok.some((f) => chosenTargets(f.kind).length);
+    if (T.mode === "pdf" && $("#tlPdfAct").value === "merge") can = ok.length >= 2;
+    if (T.mode === "stems") can = can && !!(E.st && E.st.installed);
     $("#tlStart").disabled = !can;
     $("#tlStart").textContent = !ok.length ? t("Start") : {
       convert: t("Convert {n} files", { n: ok.length }), compress: t("Compress {n} files", { n: ok.length }),
-      resize: t("Resize {n} pictures", { n: ok.length }), audio: t("Take out the sound of {n} files", { n: ok.length }) }[T.mode];
+      resize: t("Resize {n} pictures", { n: ok.length }), audio: t("Take out the sound of {n} files", { n: ok.length }),
+      pdf: { merge: t("Join {n} files into one PDF", { n: ok.length }), split: t("Split {n} PDFs", { n: ok.length }),
+        protect: t("Add a password to {n} PDFs", { n: ok.length }), unlock: t("Remove the password from {n} PDFs", { n: ok.length }) }[$("#tlPdfAct").value],
+      stems: t("Separate {n} files", { n: ok.length }), studio: t("Change {n} files", { n: ok.length }) }[T.mode];
   }
   async function start() {
     const ok = T.files.filter(suits);
@@ -107,7 +187,7 @@ const Tools = (() => {
     try {
       if (T.mode === "convert") {
         const common = { ...base, height: +$("#tlHeight").value || 0, quality: $("#tlQuality").value };
-        for (const kind of ["video", "audio", "image"]) {
+        for (const kind of ["video", "audio", "image", "document"]) {
           const files = ok.filter((f) => f.kind === kind).map((f) => f.path), targets = chosenTargets(kind);
           if (!files.length || !targets.length) continue;
           const r = await api("tools/add", { kind: "convert", files, opts: { ...common, targets } });
@@ -125,6 +205,24 @@ const Tools = (() => {
         const opts = { ...base, mode: $("#tlRzMode").value, percent: +$("#tlRzPct").value, width: +$("#tlRzW").value || 0,
           height: +$("#tlRzH").value || 0, target: $("#tlRzFmt").value, sharpen: $("#tlRzSharp").checked };
         added = (await api("tools/add", { kind: "resize", files: ok.map((f) => f.path), opts })).added || 0;
+      } else if (T.mode === "stems") {
+        const opts = { ...base, stems: $("#tlStMode").value, quality: $("#tlStQuality").value, fmt: $("#tlStFmt").value,
+          video: $("#tlStVideo").checked };
+        added = (await api("tools/add", { kind: "stems", files: ok.map((f) => f.path), opts })).added || 0;
+      } else if (T.mode === "studio") {
+        const opts = { ...base, semitones: +$("#tlSdKey").value, tempo: +$("#tlSdTempo").value, voice: $("#tlSdVoice").checked,
+          loudness: $("#tlSdLoud").value, denoise: $("#tlSdNoise").value, fmt: $("#tlSdFmt").value };
+        if (!opts.semitones && opts.tempo === 100 && !opts.loudness && !opts.denoise) { toast(t("Choose at least one change."), "bad"); return; }
+        added = (await api("tools/add", { kind: "studio", files: ok.map((f) => f.path), opts })).added || 0;
+      } else if (T.mode === "pdf") {
+        const action = $("#tlPdfAct").value, opts = { ...base, action };
+        if (action === "split") opts.ranges = $("#tlPdfRanges").value.trim();
+        if (action === "protect" || action === "unlock") {
+          opts.password = $("#tlPdfPw").value;
+          if (!opts.password) { toast(t("Type the password to use."), "bad"); $("#tlPdfPw").focus(); return; }
+        }
+        added = (await api("tools/add", { kind: "pdf", files: ok.map((f) => f.path), opts })).added || 0;
+        if (added && action === "protect") $("#tlPdfPw").value = "";
       } else {
         added = (await api("tools/add", { kind: "audio", files: ok.map((f) => f.path), opts: { ...base, target: $("#tlAuFmt").value, quality: "best" } })).added || 0;
       }
@@ -135,10 +233,22 @@ const Tools = (() => {
 
   // ------------------------------------------------------------------ results
   const ST = { queued: "Waiting", running: "Working", done: "Done", error: "Failed", canceled: "Canceled" };
+  const STEM = { "Vocals": "Vocals", "Instrumental (no vocals)": "Instrumental", "Drums": "Drums", "Bass": "Bass",
+    "Other instruments": "Other instruments", "Guitar": "Guitar", "Piano": "Piano" };
+  function stemName(p, j) {
+    const n = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "").replace(/ \(\d+\)$/, "");
+    if (/\(karaoke\)$/.test(n)) return t("Karaoke video");
+    const stem = j.name.replace(/\.[^.]+$/, "");
+    const part = n.startsWith(stem + " - ") ? n.slice(stem.length + 3) : n;
+    return t(STEM[part] || part);
+  }
   function jobHtml(j) {
     const pct = j.status === "done" ? 100 : Math.round(j.percent || 0);
-    const what = j.kind === "compress" ? t("Compress") : j.kind === "resize" ? t("Resize") : j.kind === "audio" ? t("Sound") : t("Convert");
-    const to = j.target ? " → " + String(j.target).toUpperCase() : "";
+    const PDFW = { merge: "Join", split: "Split", protect: "Password", unlock: "Unlock" };
+    const what = j.kind === "compress" ? t("Compress") : j.kind === "resize" ? t("Resize") : j.kind === "audio" ? t("Sound")
+      : j.kind === "pdf" ? "PDF · " + t(PDFW[(j.opts || {}).action] || "") : j.kind === "stems" ? t("Separate")
+      : j.kind === "studio" ? t("Studio") : t("Convert");
+    const to = ["pdf", "stems", "studio"].includes(j.kind) ? "" : j.target ? " → " + (/^pages-/.test(j.target) ? t("{f} pages", { f: j.target.slice(6).toUpperCase() }) : String(j.target).toUpperCase()) : "";
     const sizes = j.size_out ? `${fmtB(j.size_in)} → <b>${fmtB(j.size_out)}</b>${j.size_in ? ` (${Math.round(100 * j.size_out / j.size_in)}%)` : ""}` : (j.size_in ? fmtB(j.size_in) : "");
     const dest = j.dest ? j.dest.split(/[\\/]/).pop() : "";
     const playable = j.status === "done" && j.dest && MEDIA_EXT.has(fileExt(j.dest));
@@ -147,6 +257,7 @@ const Tools = (() => {
         <div class="muted small">${esc(t(ST[j.status] || j.status))}${j.status === "running" ? " · " + esc(t(j.stage || "")) + " " + pct + "%" : ""}
           ${sizes ? " · " + sizes : ""}${j.note ? " · " + esc(t(j.note)) : ""}${dest && j.status === "done" ? " · " + esc(dest) : ""}</div>
         ${j.error ? `<div class="jerr">${esc(t(j.error))}</div>` : ""}
+        ${j.status === "done" && (j.outputs || []).length ? `<div class="tl-outs">${j.outputs.map((p, i) => `<button class="btn sm" data-ja="playout" data-i="${i}" title="${esc(p)}">▶ ${esc(stemName(p, j))}</button>`).join("")}</div>` : ""}
         ${j.status === "running" || j.status === "queued" ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ""}</div>
       <div class="acts2">${j.status === "done" ? `${playable ? `<button class="btn sm" data-ja="play">${esc(t("Play"))}</button>` : ""}
           <button class="btn sm" data-ja="open">${esc(t("Open"))}</button><button class="btn sm ghost" data-ja="folder">${esc(t("Show in folder"))}</button>` : ""}
@@ -216,7 +327,7 @@ const Tools = (() => {
     snapchat: "Spotlight and public stories, and stories from friends.",
     vimeo: "Private and paid Vimeo videos you have access to.",
   };
-  const A = { st: {}, sites: {}, browser: true, used: [], tab: "all", t: null, error: "" };
+  const A = { st: {}, sites: {}, browser: true, used: [], tab: "all", t: null, error: "", shown: "" };
   async function loadAccounts() {
     clearTimeout(A.t);
     try { const r = await api("accounts"); Object.assign(A, { st: r.status, sites: r.sites, browser: r.browser, used: r.used, error: r.error || "" }); } catch { /* locked */ }
@@ -230,48 +341,51 @@ const Tools = (() => {
     const keys = Object.keys(A.sites).sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
     $("#accTabs").innerHTML = `<button class="acc-tab${A.tab === "all" ? " on" : ""}" data-acc="all"><span class="acc-logo all">▦</span><span>${esc(t("All accounts"))}</span></button>`
       + keys.map((k) => `<button class="acc-tab${A.tab === k ? " on" : ""}" data-acc="${k}" title="${esc(A.sites[k].name)} · ${esc(stateText(k))}">
-        <span class="acc-logo">${LOGO[k] || ""}</span><span>${esc(A.sites[k].name)}</span><i class="dot${A.st[k] ? " on" : ""}"></i></button>`).join("");
-    const p = $("#accPanel");
-    const problem = A.error && A.browser ? `<div class="acc-err"><span>⚠ ${esc(t(A.error))} ${esc(t("Close any sign-in windows of Rit Downloader, then try again. If it still fails, restart Rit Downloader."))}</span>
+        <span class="acc-logo">${LOGO[k] || ""}</span><span>${esc(A.sites[k].name)}</span><i class="dot${A.st[k] ? " on" : ""}"></i>${InBrowser.isOpen(k) ? `<b class="acc-x" data-aclose="${k}" title="${esc(t("Close {name}", { name: A.sites[k].name }))}">✕</b>` : ""}</button>`).join("");
+    const p = $("#accPanel"), site = A.tab !== "all" && A.sites[A.tab] ? A.tab : "";
+    $("#view-accounts").classList.toggle("site-open", !!site);
+    p.classList.toggle("hidden", !!site);
+    $("#accView").classList.toggle("hidden", !site);
+    if (site) return renderSite(site);
+    if (A.shown) { InBrowser.hide(); A.shown = ""; }
+    const problem = A.error && A.browser ? `<div class="acc-err"><span>⚠ ${esc(t(A.error))} ${esc(t("Try again. If it keeps failing, restart Rit Downloader."))}</span>
         <button class="btn sm" data-aretry>${esc(t("Try again"))}</button></div>` : "";
     if (A.tab === "all" || !A.sites[A.tab]) {
       p.innerHTML = problem + `<div class="acc-grid">${keys.map((k) => `<div class="acc-card${A.st[k] ? " on" : ""}" data-acc="${k}">
           <span class="acc-logo big">${LOGO[k] || ""}</span><b>${esc(A.sites[k].name)}</b>
           <span class="acc-state">${esc(stateText(k))}</span>
-          <button class="btn sm${A.st[k] ? "" : " primary"}" data-ao="${k}">${esc(A.st[k] ? t("Open") : t("Sign in"))}</button></div>`).join("")}</div>
-        <p class="muted small">${esc(t("Tip: open a site here, find a video, copy its link, and Rit Downloader offers to download it."))}</p>`;
+          <button class="btn sm${A.st[k] ? "" : " primary"}" data-ao="${k}">${esc(A.st[k] ? t("Open") : t("Sign in"))}</button>
+          ${InBrowser.isOpen(k) ? `<span class="acc-open">● ${esc(t("Open in the app"))}</span>` : ""}</div>`).join("")}</div>
+        <p class="muted small">${esc(t("Tip: open a site, find a video and press ⬇ Download, or right-click any link."))}</p>`;
       return;
     }
-    const k = A.tab, s = A.sites[k];
-    p.innerHTML = problem + `<div class="acc-one">
-        <span class="acc-logo huge">${LOGO[k] || ""}</span>
-        <div class="acc-txt"><h2>${esc(s.name)}</h2>
-          <div class="acc-state${A.st[k] ? " on" : ""}">● ${esc(stateText(k))}</div>
-          <p class="muted">${esc(t(TIPS[k] || ""))}</p>
-          <div class="inline">
-            <button class="btn primary" data-ao="${k}" ${A.browser ? "" : "disabled"}>${esc(A.st[k] ? t("Open {name}", { name: s.name }) : t("Sign in to {name}", { name: s.name }))}</button>
-            ${A.st[k] ? `<button class="btn ghost" data-aso="${k}">${esc(t("Sign out"))}</button>` : ""}
-          </div>
-          <p class="note">${esc(t("A window opens with {name}. Sign in there as usual, then come back here. You stay signed in until you sign out.", { name: s.name }))}</p>
-        </div></div>`;
   }
-  $("#accTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-acc]"); if (b) { A.tab = b.dataset.acc; renderAccounts(); } });
+  $("#accTabs").addEventListener("click", (e) => {
+    const x = e.target.closest("[data-aclose]");
+    if (x) { e.stopPropagation(); InBrowser.closeSite(x.dataset.aclose).then(() => { if (A.tab === x.dataset.aclose) A.tab = "all"; A.shown = ""; renderAccounts(); }); return; }
+    const b = e.target.closest("[data-acc]"); if (b) { A.tab = b.dataset.acc; renderAccounts(); }
+  });
+  /** A site tab: the site itself, inside the app. Built once; later refreshes only update the sign-in state. */
+  function renderSite(k) {
+    const box = $("#accView");
+    if (!box.firstChild) InBrowser.build(box);
+    const s = A.sites[k];
+    if (A.shown !== k) { A.shown = k; InBrowser.show(k, s.name, LOGO[k]); }
+    else InBrowser.fit();
+    $("#ibAcct").innerHTML = `<span class="acc-state${A.st[k] ? " on" : ""}" title="${esc(t(TIPS[k] || ""))}">● ${esc(stateText(k))}</span>
+      ${A.st[k] && k !== "whatsapp" ? `<button class="btn sm ghost" data-aso="${k}">${esc(t("Sign out"))}</button>` : ""}`;
+  }
+  $("#accView").addEventListener("click", async (e) => {
+    const so = e.target.closest("[data-aso]"); if (!so) return;
+    if (!confirmInline(t("Sign out of {name} in Rit Downloader?", { name: A.sites[so.dataset.aso].name }))) return;
+    try { await api("accounts/signout", { site: so.dataset.aso }); toast(t("Signed out"), "ok"); }
+    catch (x) { toast(t(x.message), "bad"); }
+    loadAccounts();
+  });
   $("#accPanel").addEventListener("click", async (e) => {
     const o = e.target.closest("[data-ao]"), so = e.target.closest("[data-aso]"), c = e.target.closest(".acc-card");
     if (e.target.closest("[data-aretry]")) { A.error = ""; renderAccounts(); return loadAccounts(); }
-    if (o) {
-      o.disabled = true;
-      const old = o.textContent;
-      o.textContent = t("Opening...");
-      try {
-        await api("accounts/open", { site: o.dataset.ao });
-        toast(t("{name} is opening in its own window.", { name: A.sites[o.dataset.ao].name }), "ok");
-        A.error = "";
-      } catch (x) { toast(t(x.message), "bad"); }
-      setTimeout(() => { o.disabled = false; o.textContent = old; }, 1500);
-      setTimeout(loadAccounts, 4000);
-      return;
-    }
+    if (o) { A.tab = o.dataset.ao; renderAccounts(); return; }
     if (so) {
       if (!confirmInline(t("Sign out of {name} in Rit Downloader?", { name: A.sites[so.dataset.aso].name }))) return;
       try { await api("accounts/signout", { site: so.dataset.aso }); toast(t("Signed out"), "ok"); }
@@ -298,7 +412,26 @@ const Tools = (() => {
     });
     $("#tlFromLib").addEventListener("click", () => fromLibrary().catch((e) => toast(e.message, "bad")));
     $("#tlClearFiles").addEventListener("click", () => { T.files = []; renderFiles(); });
-    $("#tlFiles").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { T.files.splice(+b.dataset.rm, 1); renderFiles(); } });
+    $("#tlFiles").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-rm],[data-up],[data-dn]"); if (!b) return;
+      if (b.dataset.rm != null) T.files.splice(+b.dataset.rm, 1);
+      else {
+        const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up != null ? i - 1 : i + 1;
+        if (j < 0 || j >= T.files.length) return;
+        [T.files[i], T.files[j]] = [T.files[j], T.files[i]];
+      }
+      renderFiles();
+    });
+    $("#tlPdfAct").addEventListener("change", pdfAct);
+    $("#tlEngine").addEventListener("click", (e) => { const b = e.target.closest("[data-eng]"); if (b) engineAct(b.dataset.eng).catch((x) => toast(x.message, "bad")); });
+    $("#tlSdKey").addEventListener("input", studioLabels);
+    $("#tlSdTempo").addEventListener("input", studioLabels);
+    $("#tlSdPresets").addEventListener("click", (e) => {
+      const c = e.target.closest("[data-key]"); if (!c) return;
+      $("#tlSdKey").value = c.dataset.key; $("#tlSdTempo").value = c.dataset.tempo; studioLabels();
+    });
+    $("#tlStMode").addEventListener("change", () => $("#tlStVideoRow").classList.toggle("hidden", !["vocals", "karaoke"].includes($("#tlStMode").value)));
+    $("#tlPdfPw").addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("#tlStart").disabled) start(); });
     $("#tlStart").addEventListener("click", start);
     $("#tlRzMode").addEventListener("change", rzMode);
     $("#tlRzPct").addEventListener("input", (e) => { $("#tlRzPctV").textContent = e.target.value + "%"; });
@@ -322,6 +455,7 @@ const Tools = (() => {
       const j = T.jobs.find((x) => x.id === b.closest("[data-id]").dataset.id); if (!j) return;
       const a = b.dataset.ja;
       if (a === "play") return playFile(j.dest);
+      if (a === "playout") return playFile(j.outputs[+b.dataset.i]);
       if (a === "open") return api("open", { path: j.dest });
       if (a === "folder") return api("open", { path: j.dest, select: true });
       if (a === "cancel") { await api("tools/action", { ids: [j.id], action: "cancel" }); return poll(); }
@@ -334,11 +468,11 @@ const Tools = (() => {
       if (!files.length || !$("#authScreen").classList.contains("hidden")) return;
       if (takeDrop(files)) e.preventDefault();
     });
-    document.addEventListener("langchange", () => { setMode(T.mode); poll(); renderAccounts(); });
-    setMode("convert"); rzMode(); cmpBy();
+    document.addEventListener("langchange", () => { setMode(T.mode); studioLabels(); poll(); renderAccounts(); });
+    setMode("convert"); rzMode(); cmpBy(); studioLabels();
     $$(".tl-fmts .chip").forEach((c) => c.classList.toggle("on", T.fmts.has(c.closest(".tl-fmts").dataset.group + ":" + c.dataset.f)));
   }
-  T.fmts = new Set(["video:mp4", "audio:mp3", "image:jpg"]);
+  T.fmts = new Set(["video:mp4", "audio:mp3", "image:jpg", "document:docx", "document:pdf"]);
   bind();
   poll();      // shows if tools are still working after the window was reloaded
 
@@ -354,7 +488,8 @@ const Tools = (() => {
     onView(v) {
       T.view = v;
       if (v === "tools") poll();
-      if (v === "accounts") loadAccounts(); else clearTimeout(A.t);
+      if (v === "accounts") loadAccounts();
+      else { clearTimeout(A.t); if (A.shown) { InBrowser.hide(); A.shown = ""; } }
     },
   };
 })();

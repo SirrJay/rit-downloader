@@ -23,12 +23,19 @@ import paths
 NOWINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PROFILE = os.path.join(paths.DATA, "web")
 RECORD = os.path.join(paths.DATA, "web-browser.json")     # port + process of the browser this app started last
+UA_FILE = os.path.join(paths.DATA, "web-ua.txt")          # the browser's normal name, so sites see Edge / Chrome
 _lock = threading.RLock()
 _procs = {}            # "window" / "headless" -> {"proc": Popen or None, "port": int, "pid": int or None}
 _last_use = [0.0]      # the invisible browser closes by itself after IDLE seconds without use
 IDLE = 90
 START_WAIT = 45        # a first start on a slow computer, or Edge restarting itself, can take a while
 _job = [None]
+APP_ORIGIN = [""]      # set by the server: the app's own page shows the sites inside the app (in-app browser)
+_views = {}            # site -> DevTools id of its page in the app profile
+
+
+def _origins():
+    return ",".join(x for x in ("http://127.0.0.1", APP_ORIGIN[0]) if x)
 
 
 def _clean_env():
@@ -319,11 +326,19 @@ def _launch(kind, app_url=None):
     if port:
         return port
     port = _free_port()
-    args = [exe, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}", "--remote-allow-origins=http://127.0.0.1",
+    args = [exe, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}", f"--remote-allow-origins={_origins()}",
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebarV2",
             "--disable-sync", "--password-store=basic" if not paths.IS_WIN else "--disable-background-mode"]
     if kind == "headless":
-        args += ["--headless=new", "--mute-audio", "--window-size=1280,900", "about:blank"]
+        args += ["--headless=new", "--window-size=1280,900"]
+        try:        # the browser's normal name, learnt the first time (see view)
+            with open(UA_FILE, encoding="utf-8") as f:
+                ua = f.read().strip()
+            if ua and "Headless" not in ua:
+                args.append(f"--user-agent={ua}")
+        except OSError:
+            pass
+        args.append("about:blank")
     else:
         args += [f"--app={app_url}" if app_url else "about:blank", "--window-size=1200,860"]
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -371,6 +386,7 @@ def stop_headless():
         if p:
             _end(p["pid"], p["port"])
         _procs.pop("headless", None)
+        _views.clear()
 
 
 def _ws(url):
@@ -433,6 +449,94 @@ SITES = {   # id: (name, start page, cookie domain, cookie that means "signed in
 }
 _cache = {"at": 0, "cookies": []}
 last_error = [""]      # why the sign-in status could not be read (shown on the Accounts page)
+
+
+# --------------------------------------------------------------------------- in-app browser
+def _accepts_app(port):
+    """Can the app's page talk to this browser? (A browser started by an older version may refuse it.)"""
+    if not APP_ORIGIN[0]:
+        return True
+    try:
+        v = _answers(port, 2)
+        from websockets.sync.client import connect
+        connect(v["webSocketDebuggerUrl"], open_timeout=5, origin=APP_ORIGIN[0]).close()
+        return True
+    except Exception:
+        return False
+
+
+def _ua(ver):
+    """The browser's normal name (the invisible mode calls itself "HeadlessChrome", which some sign-in pages refuse)."""
+    import re
+    ua = (ver.get("User-Agent") or "").replace("HeadlessChrome", "Chrome")
+    major = (re.search(r"Chrome/(\d+)", ua) or re.search(r"(\d+)", "130")).group(1)
+    full = (ver.get("Browser") or "").split("/")[-1] or f"{major}.0.0.0"
+    name = "Microsoft Edge" if "Edg/" in ua else "Brave" if "brave" in (browser_path() or "").lower() else "Google Chrome"
+    brands = [{"brand": name, "version": major}, {"brand": "Chromium", "version": major}, {"brand": "Not.A/Brand", "version": "99"}]
+    import platform
+    meta = {"brands": brands, "fullVersionList": [{"brand": b["brand"], "version": full if b["version"] == major else "99.0.0.0"}
+                                                  for b in brands],
+            "fullVersion": full, "platform": "Windows" if paths.IS_WIN else "macOS" if paths.IS_MAC else "Linux",
+            "platformVersion": "10.0.0" if paths.IS_WIN else "14.0.0", "model": "", "mobile": False, "bitness": "64",
+            "architecture": "arm" if platform.machine().lower() in ("arm64", "aarch64") else "x86"}
+    return ua, meta
+
+
+def view(site):
+    """The page of a site inside the app: where the app's page connects to show it, and what to show."""
+    if site not in SITES:
+        raise KeyError(site)
+    with _lock:
+        port = _port()
+        if not _accepts_app(port):            # started by an older version: start it again so the app may use it
+            for k in ("window", "headless"):
+                p = _alive(k)
+                if p:
+                    _end(p["pid"], p["port"])
+                _procs.pop(k, None)
+            _views.clear()
+            port = _port()
+        ver = _answers(port) or {}
+        if "HeadlessChrome" in (ver.get("User-Agent") or "") and _alive("headless"):
+            try:        # first time: remember the normal name and start again with it, so every request uses it
+                with open(UA_FILE, "w", encoding="utf-8") as f:
+                    f.write(_ua(ver)[0])
+                stop_headless()
+                port = _port()
+            except OSError:
+                pass
+        _last_use[0] = time.time()
+        try:
+            pages = {t["id"] for t in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5))
+                     if t.get("type") == "page"}
+        except Exception:
+            pages = set()
+        tid, fresh = _views.get(site), False
+        if tid not in pages:
+            tid, fresh = _cdp(port, "Target.createTarget", {"url": "about:blank"})["targetId"], True
+            _views[site] = tid
+        ver = _answers(port) or {}
+    ua, meta = _ua(ver)
+    _cache["at"] = 0
+    return {"ws": f"ws://127.0.0.1:{port}/devtools/page/{tid}", "browser_ws": ver.get("webSocketDebuggerUrl"),
+            "target": tid, "url": SITES[site][1], "fresh": fresh, "ua": ua, "meta": meta}
+
+
+def touch():
+    """The app still shows sites: keep the invisible browser running."""
+    _last_use[0] = time.time()
+    _cache["at"] = 0
+
+
+def close_view(site):
+    with _lock:
+        tid = _views.pop(site, None)
+        p = _alive("headless") or _alive("window")
+        if tid and p:
+            try:
+                _cdp(p["port"], "Target.closeTarget", {"targetId": tid})
+            except Exception:
+                pass
 
 
 def open_site(site):

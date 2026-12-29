@@ -9,3 +9,9 @@ pyinstaller>=6.16
 send2trash
 websockets
 pillow-heif
+pypdf
+cryptography
+pypdfium2
+python-docx
+mammoth
+markdown

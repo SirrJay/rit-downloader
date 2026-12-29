@@ -6,7 +6,7 @@ import shutil
 import sys
 import zipfile
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 APP = os.path.join(ROOT, "app")
@@ -54,13 +54,19 @@ hidden = collect_submodules("yt_dlp") + collect_submodules("yt_dlp_ejs") + [
     # 1.9: tools, search by picture, accounts, Threads
     "tools", "picsearch", "browserctl", "sites", "websockets.sync.client",
     "PIL.Image", "PIL.ImageOps", "PIL.ImageFilter", "PIL.ImageDraw", "pillow_heif",
-]
+    # 1.10: documents (PDF to Word and more), PDF tools, in-app sites
+    "docs", "pdfword", "stems", "pypdf", "cryptography", "docx", "mammoth", "markdown", "lxml.etree", "lxml._elementpath",
+] + collect_submodules("mammoth") + collect_submodules("markdown.extensions")
+_pdfium = [collect_all(m) for m in ("pypdfium2", "pypdfium2_raw")]
+hidden += [h for _, _, hs in _pdfium for h in hs]
+doc_datas = collect_data_files("docx") + [d for ds, _, _ in _pdfium for d in ds]
+doc_bins = [b for _, bs, _ in _pdfium for b in bs]
 if IS_WIN:
     hidden += ["pystray._win32"]
 elif IS_MAC:
     hidden += ["pystray._darwin"]
 
-binaries, tool_datas = [], []
+binaries, tool_datas = list(doc_bins), list(doc_datas)
 if os.path.isdir(TOOLS):
     for f in os.listdir(TOOLS):
         # Windows: copy as plain files - analysing them as binaries would duplicate the ffmpeg DLLs.
@@ -73,7 +79,8 @@ a = Analysis(
     [os.path.join(APP, "server.py")],
     pathex=[APP],
     binaries=binaries,
-    datas=[(os.path.join(APP, "static"), "static"), (PYLIB, "pylib")] + tool_datas,
+    datas=[(os.path.join(APP, "static"), "static"), (PYLIB, "pylib"),
+           (os.path.join(APP, "stems_worker.py"), ".")] + tool_datas,   # runs in the separation add-on's Python
     hiddenimports=hidden,
     excludes=["matplotlib", "numpy", "pandas", "IPython", "pytest"] + (["tkinter"] if IS_MAC else []),
     noarchive=False,
