@@ -6,23 +6,25 @@
 const Tools = (() => {
   const T = { mode: "convert", files: [], fmts: new Set(), outDir: "", jobs: [], pollT: null, view: "" };
   const KIND_ICON = { video: "🎬", audio: "🎵", image: "🖼", document: "📄", other: "📦" };
-  const MODES = ["convert", "compress", "resize", "audio", "pdf", "stems", "studio"];
+  const MODES = ["convert", "compress", "resize", "audio", "pdf", "stems", "studio", "vault"];
   const E = { st: null, t: null };          // the separation engine (add-on)
   const HELP = {
     convert: "Change videos, songs, pictures and documents to other formats, many at once: PDF to Word, Word to PDF, pictures to PDF and more. Nothing is lost when the new format can hold the original as it is.",
     pdf: "Join PDFs and pictures into one PDF, split a PDF into parts, or add or remove a password.",
     stems: "Split songs into their parts: the voice, the instrumental (for karaoke), drums, bass, guitar, piano. AI separation, in full quality, on this computer.",
     studio: "Change the key or the speed of songs and videos, make them all equally loud, and clean up background noise.",
+    vault: "Put a password on your files so only people who know it can open them, or unlock files whose password you know.",
     compress: "Make videos, songs, pictures and other files smaller, to the size you choose, for WhatsApp, email or a phone.",
     resize: "Make pictures bigger or smaller without losing sharpness. Many at once.",
     audio: "Save the sound of videos as audio files, in the best quality.",
   };
-  const NAME = { convert: "🔄 Convert", compress: "🗜 Compress to a size", resize: "🖼 Resize pictures", audio: "🎵 Take out the sound", pdf: "📑 PDF tools", stems: "🎤 Separate music", studio: "🎚 Audio studio" };
+  const NAME = { convert: "🔄 Convert", compress: "🗜 Compress to a size", resize: "🖼 Resize pictures", audio: "🎵 Take out the sound", pdf: "📑 PDF tools", stems: "🎤 Separate music", studio: "🎚 Audio studio", vault: "🔐 Lock and unlock files" };
   const DROP = {          // what each tool takes, said in the drop area
     convert: ["Drop videos, songs, pictures or documents to convert", "MP4, MKV, MOV, MP3, WAV, FLAC, JPG, PNG, HEIC, PDF, Word, Excel, PowerPoint and more. As many as you like."],
     pdf: ["Drop PDF files (and pictures to join)", "To join, put them in the order you want with the ▲ ▼ buttons."],
     stems: ["Drop the songs or videos to separate", "MP3, M4A, FLAC, WAV, OGG, MP4, MKV and more. Songs you downloaded work too."],
     studio: ["Drop the songs, recordings or videos to change", "MP3, M4A, FLAC, WAV, MP4, MKV and more. As many as you like."],
+    vault: ["Drop the files to lock or unlock", "Unlocks PDF, Word, Excel, PowerPoint, ZIP and 7z files. Locks any file."],
     compress: ["Drop the files you want to make smaller", "Videos, songs, pictures, documents or any other file. As many as you like."],
     resize: ["Drop the pictures you want to resize", "JPG, PNG, WebP, AVIF, HEIC (iPhone), GIF, BMP and TIFF. Animated GIFs keep moving."],
     audio: ["Drop the videos to take the sound from", "MP4, MKV, MOV, WebM, AVI and other videos, or songs to save in another format."],
@@ -86,7 +88,7 @@ const Tools = (() => {
     $("#tlHelp").textContent = t(HELP[m]);
     $("#tlDropTitle").textContent = t(DROP[m][0]);
     $("#tlDropSub").textContent = t(DROP[m][1]);
-    pdfAct();
+    pdfAct(); vaultAct();
     if (m === "stems") engine();
   }
   // ------------------------------------------------------------------ separation engine (add-on)
@@ -152,6 +154,16 @@ const Tools = (() => {
     $("#tlPdfNote").textContent = t(PDF_NOTE[a]);
     renderFiles();
   }
+  const VAULT_NOTE = {
+    unlock: "Type the password of the files. An unlocked copy is made; the locked file stays as it is. Files are never cracked: without the password they cannot be opened.",
+    lock: "PDFs and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX) stay what they are and ask for the password when opened. Other files go into a locked ZIP, which 7-Zip, WinRAR and phone apps can open. AES-256 encryption. Keep the password safe: it cannot be recovered. Your originals stay unlocked where they are.",
+  };
+  function vaultAct() {
+    const lock = $("#tlVtAct").value === "lock";
+    $("#tlVtPw2Row").classList.toggle("hidden", !lock); $("#tlVtOneRow").classList.toggle("hidden", !lock);
+    $("#tlVtNote").textContent = t(VAULT_NOTE[$("#tlVtAct").value]);
+    updateStart();
+  }
   function rzMode() {
     const m = $("#tlRzMode").value;
     $("#tlRzPctRow").classList.toggle("hidden", m !== "percent");
@@ -177,6 +189,7 @@ const Tools = (() => {
       resize: t("Resize {n} pictures", { n: ok.length }), audio: t("Take out the sound of {n} files", { n: ok.length }),
       pdf: { merge: t("Join {n} files into one PDF", { n: ok.length }), split: t("Split {n} PDFs", { n: ok.length }),
         protect: t("Add a password to {n} PDFs", { n: ok.length }), unlock: t("Remove the password from {n} PDFs", { n: ok.length }) }[$("#tlPdfAct").value],
+      vault: $("#tlVtAct").value === "lock" ? t("Lock {n} files", { n: ok.length }) : t("Unlock {n} files", { n: ok.length }),
       stems: t("Separate {n} files", { n: ok.length }), studio: t("Change {n} files", { n: ok.length }) }[T.mode];
   }
   async function start() {
@@ -214,6 +227,13 @@ const Tools = (() => {
           loudness: $("#tlSdLoud").value, denoise: $("#tlSdNoise").value, fmt: $("#tlSdFmt").value };
         if (!opts.semitones && opts.tempo === 100 && !opts.loudness && !opts.denoise) { toast(t("Choose at least one change."), "bad"); return; }
         added = (await api("tools/add", { kind: "studio", files: ok.map((f) => f.path), opts })).added || 0;
+      } else if (T.mode === "vault") {
+        const action = $("#tlVtAct").value, password = $("#tlVtPw").value;
+        if (!password) { toast(t("Type the password to use."), "bad"); $("#tlVtPw").focus(); return; }
+        if (action === "lock" && password !== $("#tlVtPw2").value) { toast(t("The two passwords are not the same."), "bad"); $("#tlVtPw2").focus(); return; }
+        added = (await api("tools/add", { kind: "vault", files: ok.map((f) => f.path),
+          opts: { ...base, action, password, together: action === "lock" && $("#tlVtOne").checked } })).added || 0;
+        if (added) ["#tlVtPw", "#tlVtPw2"].forEach((s) => { $(s).value = ""; $(s).hidePassword(); });
       } else if (T.mode === "pdf") {
         const action = $("#tlPdfAct").value, opts = { ...base, action };
         if (action === "split") opts.ranges = $("#tlPdfRanges").value.trim();
@@ -222,7 +242,7 @@ const Tools = (() => {
           if (!opts.password) { toast(t("Type the password to use."), "bad"); $("#tlPdfPw").focus(); return; }
         }
         added = (await api("tools/add", { kind: "pdf", files: ok.map((f) => f.path), opts })).added || 0;
-        if (added && action === "protect") $("#tlPdfPw").value = "";
+        if (added && (action === "protect" || action === "unlock")) { $("#tlPdfPw").value = ""; $("#tlPdfPw").hidePassword(); }
       } else {
         added = (await api("tools/add", { kind: "audio", files: ok.map((f) => f.path), opts: { ...base, target: $("#tlAuFmt").value, quality: "best" } })).added || 0;
       }
@@ -242,13 +262,26 @@ const Tools = (() => {
     const part = n.startsWith(stem + " - ") ? n.slice(stem.length + 3) : n;
     return t(STEM[part] || part);
   }
+  const soundParts = (j) => (j.outputs || []).filter((p) => !/\.(mp4|mkv|mov|webm)$/i.test(p));
+  const isVoice = (p) => / - Vocals( \(\d+\))?\.[^.]+$/.test(p);
+  /** Play a result here, inside Tools. */
+  function playResult(j, i, mix) {
+    if (j.kind === "stems") {
+      const parts = mix ? soundParts(j) : j.outputs;
+      return ToolPlayer.open(parts.map((p) => ({ path: p, name: stemName(p, j), voice: isVoice(p) })), i || 0,
+        { title: j.name, src: j.src, compare: true, mixable: !mix ? soundParts(j).length === j.outputs.length : true, mix });
+    }
+    const compare = ["studio", "compress", "audio", "convert"].includes(j.kind) && MEDIA_EXT.has(fileExt(j.src));
+    return ToolPlayer.open([{ path: j.dest, name: j.dest.split(/[\\/]/).pop() }], 0, { title: j.name, src: j.src, compare });
+  }
   function jobHtml(j) {
     const pct = j.status === "done" ? 100 : Math.round(j.percent || 0);
     const PDFW = { merge: "Join", split: "Split", protect: "Password", unlock: "Unlock" };
     const what = j.kind === "compress" ? t("Compress") : j.kind === "resize" ? t("Resize") : j.kind === "audio" ? t("Sound")
       : j.kind === "pdf" ? "PDF · " + t(PDFW[(j.opts || {}).action] || "") : j.kind === "stems" ? t("Separate")
-      : j.kind === "studio" ? t("Studio") : t("Convert");
-    const to = ["pdf", "stems", "studio"].includes(j.kind) ? "" : j.target ? " → " + (/^pages-/.test(j.target) ? t("{f} pages", { f: j.target.slice(6).toUpperCase() }) : String(j.target).toUpperCase()) : "";
+      : j.kind === "studio" ? t("Studio") : j.kind === "mix" ? t("My mix")
+      : j.kind === "vault" ? ((j.opts || {}).action === "lock" ? t("Lock") : t("Unlock")) : t("Convert");
+    const to = ["pdf", "stems", "studio", "mix", "vault"].includes(j.kind) ? "" : j.target ? " → " + (/^pages-/.test(j.target) ? t("{f} pages", { f: j.target.slice(6).toUpperCase() }) : String(j.target).toUpperCase()) : "";
     const sizes = j.size_out ? `${fmtB(j.size_in)} → <b>${fmtB(j.size_out)}</b>${j.size_in ? ` (${Math.round(100 * j.size_out / j.size_in)}%)` : ""}` : (j.size_in ? fmtB(j.size_in) : "");
     const dest = j.dest ? j.dest.split(/[\\/]/).pop() : "";
     const playable = j.status === "done" && j.dest && MEDIA_EXT.has(fileExt(j.dest));
@@ -257,7 +290,7 @@ const Tools = (() => {
         <div class="muted small">${esc(t(ST[j.status] || j.status))}${j.status === "running" ? " · " + esc(t(j.stage || "")) + " " + pct + "%" : ""}
           ${sizes ? " · " + sizes : ""}${j.note ? " · " + esc(t(j.note)) : ""}${dest && j.status === "done" ? " · " + esc(dest) : ""}</div>
         ${j.error ? `<div class="jerr">${esc(t(j.error))}</div>` : ""}
-        ${j.status === "done" && (j.outputs || []).length ? `<div class="tl-outs">${j.outputs.map((p, i) => `<button class="btn sm" data-ja="playout" data-i="${i}" title="${esc(p)}">▶ ${esc(stemName(p, j))}</button>`).join("")}</div>` : ""}
+        ${j.status === "done" && (j.outputs || []).length ? `<div class="tl-outs">${j.outputs.map((p, i) => `<button class="btn sm" data-ja="playout" data-i="${i}" title="${esc(p)}">▶ ${esc(stemName(p, j))}</button>`).join("")}${soundParts(j).length > 1 ? `<button class="btn sm primary" data-ja="mix">🎛 ${esc(t("Mixer"))}</button>` : ""}</div>` : ""}
         ${j.status === "running" || j.status === "queued" ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ""}</div>
       <div class="acts2">${j.status === "done" ? `${playable ? `<button class="btn sm" data-ja="play">${esc(t("Play"))}</button>` : ""}
           <button class="btn sm" data-ja="open">${esc(t("Open"))}</button><button class="btn sm ghost" data-ja="folder">${esc(t("Show in folder"))}</button>` : ""}
@@ -306,6 +339,7 @@ const Tools = (() => {
 
   // ------------------------------------------------------------------ accounts
   const LOGO = {
+    google: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#fff"/><path d="M38.6 24.4c0-1.1-.1-2.1-.3-3H24v5.8h8.2a7 7 0 0 1-3 4.6v3.8h4.9c2.8-2.6 4.5-6.5 4.5-11.2z" fill="#4285F4"/><path d="M24 39c4.1 0 7.5-1.3 10-3.6l-4.8-3.8c-1.4.9-3.1 1.5-5.2 1.5-4 0-7.3-2.7-8.5-6.3h-5v3.9A15 15 0 0 0 24 39z" fill="#34A853"/><path d="M15.5 26.8a9 9 0 0 1 0-5.7v-3.9h-5a15 15 0 0 0 0 13.5z" fill="#FBBC05"/><path d="M24 14.9c2.2 0 4.2.8 5.8 2.3l4.3-4.3A15 15 0 0 0 10.5 17.2l5 3.9c1.2-3.6 4.500-6.2 8.500-6.2z" fill="#EA4335"/></svg>',
     youtube: '<svg viewBox="0 0 48 48"><rect x="3" y="10" width="42" height="28" rx="9" fill="#FF0000"/><path d="M20 17v14l12-7z" fill="#fff"/></svg>',
     facebook: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#1877F2"/><path d="M26.5 39V27h4l.6-4.7h-4.6v-3c0-1.4.4-2.3 2.4-2.3h2.5v-4.2a33 33 0 0 0-3.6-.2c-3.6 0-6 2.2-6 6.2v3.5h-4V27h4v12z" fill="#fff"/></svg>',
     instagram: '<svg viewBox="0 0 48 48"><defs><linearGradient id="igG" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FEDA75"/><stop offset=".35" stop-color="#FA7E1E"/><stop offset=".6" stop-color="#D62976"/><stop offset=".85" stop-color="#962FBF"/><stop offset="1" stop-color="#4F5BD5"/></linearGradient></defs><rect x="4" y="4" width="40" height="40" rx="11" fill="url(#igG)"/><rect x="12" y="12" width="24" height="24" rx="7" fill="none" stroke="#fff" stroke-width="3"/><circle cx="24" cy="24" r="5.5" fill="none" stroke="#fff" stroke-width="3"/><circle cx="31.5" cy="16.5" r="1.8" fill="#fff"/></svg>',
@@ -317,6 +351,7 @@ const Tools = (() => {
     vimeo: '<svg viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="#1AB7EA"/><path d="M11 19.5c3-2.6 4.4-3.6 5.4-3.6 2.8 0 2.8 9.7 4.5 13 .6 1.2 1.4 1.4 2.3.6 2.6-2.4 7.2-9 6.4-11.3-.6-1.6-3.6-1.3-4.4-.9 1.5-5 5-7.3 8.9-7.1 3.6.2 4.2 3.6 2.9 7-2.6 6.7-9.3 15.5-13.4 15.5-3.4 0-4.7-8.7-6.5-13.6-.7-1.8-1.5-1.6-4.6.4z" fill="#fff"/></svg>',
   };
   const TIPS = {
+    google: "Search the whole web here. Open any result, then press Download to save its video or sound.",
     youtube: "Private, members-only and age-restricted YouTube videos download once you are signed in.",
     facebook: "Videos and reels from your friends, private groups and pages you follow.",
     instagram: "Posts, reels and stories from private accounts you follow. Threads uses the same sign-in.",
@@ -334,14 +369,17 @@ const Tools = (() => {
     renderAccounts();
     if (T.view === "accounts") A.t = setTimeout(loadAccounts, 8000);
   }
-  const stateText = (k) => (A.st[k] ? (k === "whatsapp" ? t("Opened") : t("Signed in")) : t("Not signed in"));
+  const stateText = (k) => k === "google" && !A.st[k] ? t("Ready to search") : (A.st[k] ? (k === "whatsapp" ? t("Opened") : t("Signed in")) : t("Not signed in"));
   function renderAccounts() {
     $("#accNoBrowser").classList.toggle("hidden", A.browser);
-    const ORDER = ["youtube", "facebook", "instagram", "tiktok", "x", "threads", "whatsapp", "snapchat", "vimeo"];
+    const ORDER = ["google", "youtube", "facebook", "instagram", "tiktok", "x", "threads", "whatsapp", "snapchat", "vimeo"];
     const keys = Object.keys(A.sites).sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
-    $("#accTabs").innerHTML = `<button class="acc-tab${A.tab === "all" ? " on" : ""}" data-acc="all"><span class="acc-logo all">▦</span><span>${esc(t("All accounts"))}</span></button>`
+    const tabs = $("#accTabs"), scroll = tabs.scrollLeft, badge = (k) => { const n = InBrowser.badge(k); return n ? `<b class="acc-new">${n > 99 ? "99+" : n}</b>` : ""; };
+    tabs.innerHTML = `<button class="acc-tab${A.tab === "all" ? " on" : ""}" data-acc="all"><span class="acc-logo all">▦</span><span>${esc(t("All accounts"))}</span></button>`
       + keys.map((k) => `<button class="acc-tab${A.tab === k ? " on" : ""}" data-acc="${k}" title="${esc(A.sites[k].name)} · ${esc(stateText(k))}">
-        <span class="acc-logo">${LOGO[k] || ""}</span><span>${esc(A.sites[k].name)}</span><i class="dot${A.st[k] ? " on" : ""}"></i>${InBrowser.isOpen(k) ? `<b class="acc-x" data-aclose="${k}" title="${esc(t("Close {name}", { name: A.sites[k].name }))}">✕</b>` : ""}</button>`).join("");
+        <span class="acc-logo">${LOGO[k] || ""}</span><span>${esc(A.sites[k].name)}</span><i class="dot${A.st[k] ? " on" : ""}"></i>${badge(k)}${InBrowser.isOpen(k) ? `<b class="acc-x" data-aclose="${k}" title="${esc(t("Close {name}", { name: A.sites[k].name }))}">✕</b>` : ""}</button>`).join("");
+    tabs.scrollLeft = scroll; arrows();
+    if (A.tabSeen !== A.tab) { A.tabSeen = A.tab; const on = $(".acc-tab.on", tabs); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" }); }
     const p = $("#accPanel"), site = A.tab !== "all" && A.sites[A.tab] ? A.tab : "";
     $("#view-accounts").classList.toggle("site-open", !!site);
     p.classList.toggle("hidden", !!site);
@@ -351,15 +389,39 @@ const Tools = (() => {
     const problem = A.error && A.browser ? `<div class="acc-err"><span>⚠ ${esc(t(A.error))} ${esc(t("Try again. If it keeps failing, restart Rit Downloader."))}</span>
         <button class="btn sm" data-aretry>${esc(t("Try again"))}</button></div>` : "";
     if (A.tab === "all" || !A.sites[A.tab]) {
-      p.innerHTML = problem + `<div class="acc-grid">${keys.map((k) => `<div class="acc-card${A.st[k] ? " on" : ""}" data-acc="${k}">
+      const typed = $("#accQ") ? $("#accQ").value : "", focus = document.activeElement && document.activeElement.id === "accQ";
+      p.innerHTML = problem + `<form class="acc-search" id="accSearch"><span class="acc-logo">${LOGO.google}</span>
+          <input id="accQ" type="text" placeholder="${esc(t("Search Google or type an address"))}" autocomplete="off" spellcheck="false" value="${esc(typed)}">
+          <button class="btn primary">${esc(t("Search"))}</button></form><div class="acc-grid">${keys.map((k) => `<div class="acc-card${A.st[k] ? " on" : ""}" data-acc="${k}">
           <span class="acc-logo big">${LOGO[k] || ""}</span><b>${esc(A.sites[k].name)}</b>
           <span class="acc-state">${esc(stateText(k))}</span>
-          <button class="btn sm${A.st[k] ? "" : " primary"}" data-ao="${k}">${esc(A.st[k] ? t("Open") : t("Sign in"))}</button>
+          <button class="btn sm${A.st[k] ? "" : " primary"}" data-ao="${k}">${esc(A.st[k] || k === "google" ? t("Open") : t("Sign in"))}</button>
+          <button class="btn ghost icon sm acc-max" data-amax="${k}" title="${esc(t("Open it full screen"))}">⛶</button>${badge(k)}
           ${InBrowser.isOpen(k) ? `<span class="acc-open">● ${esc(t("Open in the app"))}</span>` : ""}</div>`).join("")}</div>
+        ${keys.some((k) => InBrowser.isOpen(k)) ? `<button class="btn sm" data-arefresh>⟳ ${esc(t("Refresh every open site"))}</button>` : ""}
         <p class="muted small">${esc(t("Tip: open a site, find a video and press ⬇ Download, or right-click any link."))}</p>`;
+      if (focus) { const q = $("#accQ"); q.focus(); q.setSelectionRange(typed.length, typed.length); }
       return;
     }
   }
+  function arrows() {
+    const n = $("#accTabs"), more = n.scrollWidth > n.clientWidth + 4;
+    $("#accLeft").classList.toggle("hidden", !more); $("#accRight").classList.toggle("hidden", !more);
+    const max = n.scrollWidth - n.clientWidth, x = n.scrollLeft + (document.documentElement.dir === "rtl" ? max : 0);   // right-to-left lists count from 0 down
+    $("#accLeft").disabled = x < 4; $("#accRight").disabled = x > max - 4;
+  }
+  $("#accTabs").addEventListener("scroll", arrows);
+  $("#accTabs").addEventListener("wheel", (e) => { if (e.deltaY && !e.deltaX) { e.preventDefault(); $("#accTabs").scrollLeft += document.documentElement.dir === "rtl" ? -e.deltaY : e.deltaY; } }, { passive: false });
+  $("#accLeft").addEventListener("click", () => $("#accTabs").scrollBy({ left: -320, behavior: "smooth" }));
+  $("#accRight").addEventListener("click", () => $("#accTabs").scrollBy({ left: 320, behavior: "smooth" }));
+  window.addEventListener("resize", () => { if (T.view === "accounts") arrows(); });
+  $("#accPanel").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("#accQ").value.trim(); if (!q) return;
+    $("#accQ").value = ""; $("#accQ").blur();
+    A.tab = "google"; A.go = InBrowser.address(q); renderAccounts();
+  });
+  $("#accTabs").addEventListener("dblclick", (e) => { if (e.target.closest("[data-acc]") && A.tab !== "all") InBrowser.maximize(true); });
   $("#accTabs").addEventListener("click", (e) => {
     const x = e.target.closest("[data-aclose]");
     if (x) { e.stopPropagation(); InBrowser.closeSite(x.dataset.aclose).then(() => { if (A.tab === x.dataset.aclose) A.tab = "all"; A.shown = ""; renderAccounts(); }); return; }
@@ -370,8 +432,10 @@ const Tools = (() => {
     const box = $("#accView");
     if (!box.firstChild) InBrowser.build(box);
     const s = A.sites[k];
-    if (A.shown !== k) { A.shown = k; InBrowser.show(k, s.name, LOGO[k]); }
+    const go = A.go; A.go = "";
+    if (A.shown !== k || go) { A.shown = k; InBrowser.show(k, s.name, LOGO[k], { url: go, signedIn: !!A.st[k] }); }
     else InBrowser.fit();
+    InBrowser.signedIn(!!A.st[k]);
     $("#ibAcct").innerHTML = `<span class="acc-state${A.st[k] ? " on" : ""}" title="${esc(t(TIPS[k] || ""))}">● ${esc(stateText(k))}</span>
       ${A.st[k] && k !== "whatsapp" ? `<button class="btn sm ghost" data-aso="${k}">${esc(t("Sign out"))}</button>` : ""}`;
   }
@@ -385,6 +449,10 @@ const Tools = (() => {
   $("#accPanel").addEventListener("click", async (e) => {
     const o = e.target.closest("[data-ao]"), so = e.target.closest("[data-aso]"), c = e.target.closest(".acc-card");
     if (e.target.closest("[data-aretry]")) { A.error = ""; renderAccounts(); return loadAccounts(); }
+    if (e.target.closest(".acc-search")) return;
+    if (e.target.closest("[data-arefresh]")) { InBrowser.refreshAll(); toast(t("Refreshing the open sites..."), "ok"); return; }
+    const mx = e.target.closest("[data-amax]");
+    if (mx) { A.tab = mx.dataset.amax; renderAccounts(); InBrowser.maximize(true); return; }
     if (o) { A.tab = o.dataset.ao; renderAccounts(); return; }
     if (so) {
       if (!confirmInline(t("Sign out of {name} in Rit Downloader?", { name: A.sites[so.dataset.aso].name }))) return;
@@ -395,6 +463,10 @@ const Tools = (() => {
     if (c) { A.tab = c.dataset.acc; renderAccounts(); }
   });
   window.addEventListener("focus", () => { if (T.view === "accounts") loadAccounts(); });
+  InBrowser.onNews((site, n) => {          // a site has something new: its tab shows how many
+    if (T.view === "accounts") renderAccounts();
+    if (n && A.sites[site]) toast(t("{name}: {n} new", { name: A.sites[site].name, n }), "ok");
+  });
 
   // ------------------------------------------------------------------ events
   function bind() {
@@ -423,6 +495,14 @@ const Tools = (() => {
       renderFiles();
     });
     $("#tlPdfAct").addEventListener("change", pdfAct);
+    $("#tlVtAct").addEventListener("change", vaultAct);
+    ["#tlVtPw", "#tlVtPw2"].forEach((s) => $(s).addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("#tlStart").disabled) start(); }));
+    document.addEventListener("toolschanged", poll);
+    const tips = () => { for (const [id, tx] of [["tpClose", t("Close")], ["tpPrev", t("Previous")], ["tpNext", t("Next")], ["tpBack", t("Back 10 seconds")], ["tpFwd", t("Forward 10 seconds")],
+      ["tpStop", t("Stop")], ["tpAB", t("Repeat a section: press once at the start, again at the end, a third time to stop")], ["tpSpeed", t("Playback speed")], ["tpVol", t("Volume")],
+      ["tpPos", t("Seek")], ["tpCmp", t("Switch between the original and the result, at the same moment")]]) $("#" + id).title = tx;
+      $("#tpFull").textContent = t("Open in the Player"); };
+    tips(); document.addEventListener("langchange", tips);
     $("#tlEngine").addEventListener("click", (e) => { const b = e.target.closest("[data-eng]"); if (b) engineAct(b.dataset.eng).catch((x) => toast(x.message, "bad")); });
     $("#tlSdKey").addEventListener("input", studioLabels);
     $("#tlSdTempo").addEventListener("input", studioLabels);
@@ -454,8 +534,9 @@ const Tools = (() => {
       const b = e.target.closest("[data-ja]"); if (!b) return;
       const j = T.jobs.find((x) => x.id === b.closest("[data-id]").dataset.id); if (!j) return;
       const a = b.dataset.ja;
-      if (a === "play") return playFile(j.dest);
-      if (a === "playout") return playFile(j.outputs[+b.dataset.i]);
+      if (a === "play") return playResult(j);
+      if (a === "playout") return playResult(j, +b.dataset.i);
+      if (a === "mix") return playResult(j, 0, true);
       if (a === "open") return api("open", { path: j.dest });
       if (a === "folder") return api("open", { path: j.dest, select: true });
       if (a === "cancel") { await api("tools/action", { ids: [j.id], action: "cancel" }); return poll(); }
@@ -487,7 +568,7 @@ const Tools = (() => {
     takeDrop,
     onView(v) {
       T.view = v;
-      if (v === "tools") poll();
+      if (v === "tools") poll(); else ToolPlayer.pause();        // its controls are here, so it waits here
       if (v === "accounts") loadAccounts();
       else { clearTimeout(A.t); if (A.shown) { InBrowser.hide(); A.shown = ""; } }
     },

@@ -12,7 +12,7 @@ const Player = (() => {
     pos: LS("pos", {}), dur: LS("dur", {}), done: LS("done", {}), sleepAt: null, sleepEnd: false, side: "queue", loaded: false,
     mode: "direct", base: 0, src: null, token: 0, lastKey: null, quality: LS("quality", 0), info: null,
     fixes: 0, fixedAt: 0, abA: null, abB: null, prog: { t: -1, at: 0 }, preloaded: null,
-    sel: new Set(), selMode: false,
+    sel: new Set(), selMode: false, loadedKey: null, resumeAt: 0, sound: LS("sound", ""),
   };
   const v = () => $("#plVideo");
   const cur = () => P.queue[P.index];
@@ -54,8 +54,14 @@ const Player = (() => {
   async function open(autoplay, startAt = null, fresh = false) {
     const key = cur(), el = v(), token = ++P.token;
     if (P.lastKey !== key) { P.fixes = 0; P.preloaded = null; P.abA = P.abB = null; renderAB(); }
+    if (P.loadedKey !== key) {        // a new choice starts clean: the one before must not leave its position on it
+      el.onloadedmetadata = null; el.pause(); el.removeAttribute("src"); el.load(); P.src = null; P.base = 0; P.mode = "direct";
+      P.loadedKey = null;
+      const was = P.pos[key] || 0;
+      P.resumeAt = was > 20 ? was : 0;
+    }
     P.lastKey = key; P.info = null; P.prog = { t: -1, at: Date.now() };
-    if (!key) { el.removeAttribute("src"); el.load(); renderNow(); return; }
+    if (!key) { el.removeAttribute("src"); el.load(); P.loadedKey = null; P.resumeAt = 0; renderNow(); renderResume(); return; }
     const it = item(key);
     setLoading(true);
     $("#plStage").classList.toggle("is-video", it.type === "video");
@@ -88,11 +94,11 @@ const Player = (() => {
       toast(e.message || t("This file could not be played. It may have been moved or deleted."), "bad");
       return;
     }
-    P.src = srcFor;
+    P.src = srcFor; P.loadedKey = key;
     const d = it.duration || P.dur[key] || 0;
-    const exact = startAt != null && startAt > 0;
-    const resume = exact ? startAt : (P.pos[key] || 0);
-    const canResume = exact || (resume > Math.min(5, (d || 100) / 10) && (!d || resume < d - Math.min(10, d * 0.05)));
+    // everything you choose starts from the beginning; "Continue from ..." is one click away
+    const canResume = startAt != null && startAt > 0, resume = canResume ? startAt : 0;
+    if (canResume) P.resumeAt = 0;
     P.base = P.mode === "pipe" && canResume ? resume : 0;
     el.src = srcFor(P.base);
     el.playbackRate = P.speed; el.volume = P.volume; el.muted = P.muted;
@@ -100,7 +106,6 @@ const Player = (() => {
       if (token !== P.token) return;
       el.onloadedmetadata = null;
       if (P.mode === "direct" && canResume) el.currentTime = resume;
-      if (canResume && !exact) toast(t("Continuing where you stopped ({t})", { t: fmtDur(resume) }));
       if (P.mode === "direct" && el.duration && isFinite(el.duration)) { P.dur[key] = el.duration; SS("dur", P.dur); }
       else if (d) { P.dur[key] = d; SS("dur", P.dur); }
       el.playbackRate = P.speed;
@@ -108,7 +113,13 @@ const Player = (() => {
     };
     if (autoplay) el.play().catch(() => {});
     $("#plStage").classList.toggle("is-video", it.type === "video");
-    renderNow(); renderList(); mediaSession(it); renderBadge();
+    renderNow(); renderList(); mediaSession(it); renderBadge(); renderResume();
+  }
+  function renderResume() {
+    const b = $("#plResume"), d = total(), at = P.resumeAt || 0;
+    const on = cur() && at && (!d || at < d - 10) && now() < at - 5;
+    b.classList.toggle("hidden", !on);
+    if (on) b.textContent = "↪ " + t("Continue from {t}", { t: fmtDur(at) });
   }
   // ------------------------------------------------------------------ smooth playback: stall watchdog + self-repair
   function repair(reason) {
@@ -200,6 +211,32 @@ const Player = (() => {
     if (wasPlaying) el.play().catch(() => {});
     tick();
   }
+  // ------------------------------------------------------------------ sound: clear speech, bass, night, louder
+  const FX = { ctx: null, src: null, nodes: [] };
+  const SOUND = {        // [filter type, frequency, gain dB, Q], then compressor (threshold, ratio), then make-up volume
+    voice: { eq: [["highpass", 90, 0, .7], ["peaking", 250, -3, 1], ["peaking", 2800, 5, .9], ["highshelf", 7000, 2, .7]], comp: [-26, 3], up: 1.35 },
+    bass: { eq: [["lowshelf", 110, 7, .7], ["peaking", 60, 3, 1]], comp: [-12, 3], up: .9 },
+    night: { eq: [["lowshelf", 120, -4, .7]], comp: [-38, 8], up: 1.7 },
+    loud: { eq: [], comp: [-30, 6], up: 2.4 },
+  };
+  function sound() {
+    const p = SOUND[P.sound];
+    if (!FX.ctx) {
+      if (!p) return;                      // nothing is added to the sound until it is asked for
+      FX.ctx = new AudioContext({ latencyHint: "playback" });
+      FX.src = FX.ctx.createMediaElementSource(v());
+    }
+    FX.src.disconnect(); FX.nodes.forEach((n) => n.disconnect()); FX.nodes = [];
+    if (p) {
+      for (const [type, f, g, q] of p.eq) { const n = FX.ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.gain.value = g; n.Q.value = q; FX.nodes.push(n); }
+      const c = FX.ctx.createDynamicsCompressor(); c.threshold.value = p.comp[0]; c.ratio.value = p.comp[1]; c.attack.value = .006; c.release.value = .2;
+      const up = FX.ctx.createGain(); up.gain.value = p.up;
+      const lim = FX.ctx.createDynamicsCompressor(); lim.threshold.value = -2; lim.ratio.value = 20; lim.knee.value = 0; lim.attack.value = .001; lim.release.value = .08;
+      FX.nodes.push(c, up, lim);
+    }
+    [FX.src, ...FX.nodes].reduce((a, b) => (a.connect(b), b)).connect(FX.ctx.destination);
+    FX.ctx.resume().catch(() => {});
+  }
   function toggle() { const el = v(); if (!cur()) { if (P.queue.length) { P.index = 0; open(true); } return; } el.paused ? el.play().catch(() => {}) : el.pause(); }
   function next(manual = true) {
     if (!P.queue.length) return;
@@ -215,7 +252,7 @@ const Player = (() => {
   }
   const seekBy = (s) => seekTo(now() + s);
   function stop() {
-    const el = v(); el.pause(); el.removeAttribute("src"); el.load(); P.index = -1; P.token++; P.src = null; P.info = null;
+    const el = v(); el.pause(); el.removeAttribute("src"); el.load(); P.index = -1; P.loadedKey = null; P.resumeAt = 0; renderResume(); P.token++; P.src = null; P.info = null;
     save(); setLoading(false); renderNow(); renderBadge();
     api("player/stop", {}).catch(() => {});      // stop any converter still running
   }
@@ -251,8 +288,7 @@ const Player = (() => {
     const cover = $("#plCover");
     if (it && it.type === "audio" && it.thumb) { cover.src = it.thumb; cover.classList.remove("hidden"); } else cover.classList.add("hidden");
     $("#plArt").classList.toggle("hidden", !(it && it.type === "audio" && !it.thumb));
-    $("#plDownload").classList.toggle("hidden", !(it && it.remote));
-    if (it && it.remote) $("#plDownload").textContent = it.audioOnly ? t("Download audio") : t("Download video");
+    $("#plDownload").classList.toggle("hidden", !it);
     const playing = it && !el.paused;
     $$(".pl-playbtn").forEach((b) => { b.innerHTML = playing ? ICON_PAUSE : ICON_PLAY; b.title = playing ? t("Pause") : t("Play"); });
     $("#plShuffle").classList.toggle("on", P.shuffle);
@@ -276,7 +312,8 @@ const Player = (() => {
   let seeking = false;
   function tick() {
     const el = v(), key = cur();
-    if (!key) return;
+    if (!key || P.loadedKey !== key) return;          // still loading: this position belongs to the item before
+    if (P.resumeAt && now() > P.resumeAt) { P.resumeAt = 0; renderResume(); }
     const d = total(), c = now();
     if (!seeking) $("#plSeek").value = d ? Math.round(1000 * c / d) : 0;
     $("#plCur").textContent = fmtDur(c); $("#plDur").textContent = d ? fmtDur(d) : "0:00";
@@ -323,7 +360,7 @@ const Player = (() => {
       <div class="pl-txt"><div class="pl-t" title="${esc(it.title)}">${esc(it.title)}</div>
         <div class="pl-m">${esc(it.channel || "")}${it.channel ? " · " : ""}${it.type === "audio" ? esc(t("Audio")) : esc(t("Video"))}${d ? " · " + fmtDur(d) : ""}${done ? " · ✓ " + esc(t("Played")) : (p > 5 ? " · " + esc(t("{t} played", { t: fmtDur(p) })) : "")}</div>
         <div class="pl-prog"><i style="width:${pct}%"></i></div></div>
-      <div class="pl-acts">${inQueue ? `<button class="btn ghost icon sm" data-pa="rm" title="${esc(t("Remove from Up next"))}">✕</button>` :
+      <div class="pl-acts"><button class="btn ghost icon sm" data-pa="get" title="${esc(t("Download as audio or video"))}">⬇</button>${inQueue ? `<button class="btn ghost icon sm" data-pa="rm" title="${esc(t("Remove from Up next"))}">✕</button>` :
         `<button class="btn ghost icon sm" data-pa="next" title="${esc(t("Play next"))}">＋</button>`}</div></div>`;
   }
   function renderList() {
@@ -358,8 +395,44 @@ const Player = (() => {
   }
   async function downloadSelected() {
     const keys = [...P.sel]; if (!keys.length) return;
-    const audio = $("#plGetMode").value === "audio";
-    const vq = $("#plGetVq").value, vc = $("#plGetVc").value, af = $("#plGetAf").value, aq = $("#plGetAq").value;
+    await getItems(keys, { audio: $("#plGetMode").value === "audio", vq: $("#plGetVq").value, vc: $("#plGetVc").value, af: $("#plGetAf").value, aq: $("#plGetAq").value });
+    P.sel.clear(); renderList();
+  }
+  /** The ⬇ button: this item as audio or video, or a copy of the file in a folder of your choice. */
+  function getMenu(key, anchor) {
+    const it = item(key), ext = fileExt(it.path || "");
+    $$(".ib-pop").forEach((x) => x.remove());
+    const pop = document.createElement("div"); pop.className = "ib-pop card pl-get";
+    const F = [["mp3", "MP3"], ["m4a", "M4A"], ["opus", "Opus"], ["flac", "FLAC"], ["wav", "WAV"]];
+    pop.innerHTML = `<b>${esc(it.title)}</b>
+      <div class="muted small">${esc(t("As audio"))}</div>
+      <div class="row">${F.map(([k, n]) => `<button class="btn sm${k === "mp3" ? " primary" : ""}" data-g="a:${k}">${n}</button>`).join("")}</div>
+      ${it.remote || it.vid || it.type === "video" ? `<div class="muted small">${esc(t("As video"))}</div><div class="row"><button class="btn sm" data-g="v:mp4">MP4</button><button class="btn sm" data-g="v:mkv">MKV</button></div>` : ""}
+      <div class="row">${it.remote ? "" : `<button class="btn sm" data-g="copy">${esc(t("Save a copy of this file to..."))} (${esc(ext.toUpperCase())})</button>`}
+        <button class="btn sm ghost" data-g="no">${esc(t("Close"))}</button></div>`;
+    document.body.appendChild(pop);
+    const r = anchor.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+    pop.style.top = Math.max(8, r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left - w / 2)) + "px";
+    const off = (e) => { if (!pop.contains(e.target)) done(); };
+    const done = () => { pop.remove(); document.removeEventListener("mousedown", off); };
+    setTimeout(() => document.addEventListener("mousedown", off), 0);
+    pop.onclick = async (e) => {
+      const b = e.target.closest("[data-g]"); if (!b) return;
+      const [a, f] = b.dataset.g.split(":"); done();
+      try {
+        if (a === "a") await getItems([key], { audio: true, af: f, aq: "0" });
+        else if (a === "v") await getItems([key], { audio: false, vq: "best", vc: f });
+        else if (a === "copy") {
+          toast(t("A folder picker opened. It may be behind this window."));
+          const d = await api("tools/folder", {}); if (!d.path) return;
+          const s = await api("files/savecopy", { path: it.path, folder: d.path });
+          toast(t("Saved: {name}", { name: s.path }), "ok");
+        }
+      } catch (x) { toast(t(x.message), "bad"); }
+    };
+  }
+  async function getItems(keys, { audio, vq = "best", vc = "mp4", af = "mp3", aq = "0" }) {
     const opts = audio ? { mode: "audio", audio_format: af, audio_quality: aq } : { mode: "video", video_quality: vq, video_container: vc };
     const remote = [], made = { dl: 0, local: 0, have: 0, fail: 0 }, conv = { audio: [], video: [] };
     for (const k of keys) {
@@ -396,7 +469,6 @@ const Player = (() => {
     if (made.have) parts.push(t("{n} already in that format", { n: made.have }));
     toast(parts.join(" · ") || t("Nothing to do."), made.dl || made.local ? "ok" : "");
     if (made.dl) pollJobs();
-    P.sel.clear(); renderList();
   }
   function mediaSession(it) {
     if (!("mediaSession" in navigator)) return;
@@ -416,7 +488,11 @@ const Player = (() => {
     el.addEventListener("playing", () => { setLoading(false); preloadNext(); });
     el.addEventListener("waiting", () => setLoading(true));
     el.addEventListener("canplay", () => setLoading(false));
-    el.addEventListener("play", () => { renderNow(); renderList(); });
+    el.addEventListener("play", () => {
+      if (typeof ToolPlayer !== "undefined") ToolPlayer.pause();
+      if (P.sound || FX.ctx) { if (FX.ctx) FX.ctx.resume().catch(() => {}); else sound(); }
+      renderNow(); renderList();
+    });
     el.addEventListener("pause", () => { renderNow(); renderList(); tick(); });
     el.addEventListener("ended", () => {
       // a converted / online stream that ends early lost its connection: carry on instead of skipping ahead
@@ -457,12 +533,10 @@ const Player = (() => {
     $("#plListen").addEventListener("click", switchListen);
     $("#plShot").addEventListener("click", snapshot);
     $("#plAB").addEventListener("click", abRepeat);
-    $("#plDownload").addEventListener("click", async () => {
-      const it = item(cur()); if (!it || !it.remote) return;
-      const r = await api("download", { items: [{ url: it.url, title: it.title, thumb: it.thumb, channel: it.channel, vid: it.vid, duration: it.duration }],
-        options: barOptions({ mode: it.audioOnly ? "audio" : "video" }) });
-      toast(r.added ? t("Added to downloads") : r.already ? t("{n} already downloaded (skipped)", { n: 1 }) : t("Already in the download list"), "ok");
-    });
+    $("#plDownload").addEventListener("click", (e) => { if (cur()) getMenu(cur(), e.currentTarget); });
+    $("#plResume").addEventListener("click", () => { const at = P.resumeAt; P.resumeAt = 0; if (at) { seekTo(at); v().play().catch(() => {}); } renderResume(); });
+    $("#plSound").value = P.sound || "";
+    $("#plSound").addEventListener("change", (e) => { P.sound = e.target.value; SS("sound", P.sound); sound(); });
     $("#plSleep").addEventListener("change", (e) => {
       const m = e.target.value; P.sleepAt = null; P.sleepEnd = false;
       if (m === "end") P.sleepEnd = true; else if (+m) P.sleepAt = Date.now() + (+m) * 60000;
@@ -486,6 +560,7 @@ const Player = (() => {
       if (P.selMode && !btn) { P.sel.has(key) ? P.sel.delete(key) : P.sel.add(key); return renderList(); }
       if (btn && btn.dataset.pa === "rm") return removeAt(i);
       if (btn && btn.dataset.pa === "next") return addNext([key]);
+      if (btn && btn.dataset.pa === "get") return getMenu(key, btn);
       if (P.side === "queue") { P.index = i; save(); open(true); }
       else { const l = filtered(); setQueue(l.map((x) => x.key), i, { keepOrder: true }); }
     });
@@ -507,7 +582,7 @@ const Player = (() => {
       else if (k === ">" || k === "<") { const sp = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]; const i = sp.indexOf(P.speed); setSpeed(sp[Math.max(0, Math.min(sp.length - 1, (i < 0 ? 2 : i) + (k === ">" ? 1 : -1)))]); toast(P.speed + "×"); }
       else if (/^[0-9]$/.test(k) && total()) { e.preventDefault(); seekTo(total() * (+k) / 10); }
     });
-    document.addEventListener("langchange", () => { fillChannels(); renderList(); renderNow(); renderBadge(); });
+    document.addEventListener("langchange", () => { fillChannels(); renderList(); renderNow(); renderBadge(); renderResume(); });
   }
   function fullscreen() {
     const st = $("#plScreen");
@@ -521,6 +596,7 @@ const Player = (() => {
   return {
     init() { bind(); renderNow(); if (P.index >= 0 && P.queue[P.index]) load().then(() => open(false)); },
     load, addNext, renderNow, item,
+    pause() { if (!v().paused) v().pause(); },
     /** play downloaded files (paths); queue = the given list */
     play(path, list) { const keys = list && list.length ? list : [path]; setQueue(keys, Math.max(0, keys.indexOf(path)), { keepOrder: true }); },
     /** play online videos from search results without downloading; audio=true streams the sound only */

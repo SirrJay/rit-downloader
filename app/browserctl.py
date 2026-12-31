@@ -446,8 +446,17 @@ SITES = {   # id: (name, start page, cookie domain, cookie that means "signed in
     "whatsapp": ("WhatsApp", "https://web.whatsapp.com/", "whatsapp.com", ()),
     "snapchat": ("Snapchat", "https://www.snapchat.com/", "snapchat.com", ("sc-a-session", "__Host-sc-a-session")),
     "vimeo": ("Vimeo", "https://vimeo.com/", "vimeo.com", ("vimeo",)),
+    "google": ("Google", "https://www.google.com/", "google.com", ("SAPISID", "__Secure-3PAPISID")),
 }
 _cache = {"at": 0, "cookies": []}
+
+
+def _belongs(domain, dom):
+    """Is this cookie domain the site's own? ("netflix.com" is not "x.com".)"""
+    d = (domain or "").lstrip(".").lower()
+    return d == dom or d.endswith("." + dom)
+
+
 last_error = [""]      # why the sign-in status could not be read (shown on the Accounts page)
 
 
@@ -465,12 +474,27 @@ def _accepts_app(port):
         return False
 
 
+def _major(text):
+    import re
+    m = re.search(r"(?:Chrome/)?(\d+)\.", text or "") if "Chrome/" not in (text or "") else re.search(r"Chrome/(\d+)", text)
+    return m.group(1) if m else ""
+
+
+def _wrong_name(ver):
+    """Does the invisible browser introduce itself wrongly? Either as "Headless", or with the version it had before it
+    updated itself: sites then see two versions at once, and strict ones answer "Bad request" or "try another browser"."""
+    ua = ver.get("User-Agent") or ""
+    return "HeadlessChrome" in ua or (_major(ver.get("Browser")) and _major(ua) != _major(ver.get("Browser")))
+
+
 def _ua(ver):
     """The browser's normal name (the invisible mode calls itself "HeadlessChrome", which some sign-in pages refuse)."""
     import re
     ua = (ver.get("User-Agent") or "").replace("HeadlessChrome", "Chrome")
-    major = (re.search(r"Chrome/(\d+)", ua) or re.search(r"(\d+)", "130")).group(1)
-    full = (ver.get("Browser") or "").split("/")[-1] or f"{major}.0.0.0"
+    full = (ver.get("Browser") or "").split("/")[-1]
+    major = _major(full) or _major(ua) or "130"
+    full = full or f"{major}.0.0.0"
+    ua = re.sub(r"\b(Chrome|Edg)/[\d.]+", rf"\1/{major}.0.0.0", ua)     # the browser may have updated itself since
     name = "Microsoft Edge" if "Edg/" in ua else "Brave" if "brave" in (browser_path() or "").lower() else "Google Chrome"
     brands = [{"brand": name, "version": major}, {"brand": "Chromium", "version": major}, {"brand": "Not.A/Brand", "version": "99"}]
     import platform
@@ -497,8 +521,8 @@ def view(site):
             _views.clear()
             port = _port()
         ver = _answers(port) or {}
-        if "HeadlessChrome" in (ver.get("User-Agent") or "") and _alive("headless"):
-            try:        # first time: remember the normal name and start again with it, so every request uses it
+        if _wrong_name(ver) and _alive("headless"):
+            try:        # first time, or after a browser update: remember the right name and start again with it
                 with open(UA_FILE, "w", encoding="utf-8") as f:
                     f.write(_ua(ver)[0])
                 stop_headless()
@@ -519,7 +543,38 @@ def view(site):
     ua, meta = _ua(ver)
     _cache["at"] = 0
     return {"ws": f"ws://127.0.0.1:{port}/devtools/page/{tid}", "browser_ws": ver.get("webSocketDebuggerUrl"),
-            "target": tid, "url": SITES[site][1], "fresh": fresh, "ua": ua, "meta": meta}
+            "target": tid, "url": SITES[site][1], "fresh": fresh, "ua": ua, "meta": meta,
+            "rename": _wrong_name(ver)}         # only when the name could not be fixed at the start: the browser's own is best
+
+
+def save_page(target, kind, folder):
+    """Save an open page as a PDF or as a picture of its whole length. Returns the file."""
+    import base64
+    import re
+    with _lock:
+        port = _port()
+    tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5))
+    tab = next((t for t in tabs if t.get("id") == target and t.get("type") == "page"), None)
+    if not tab:
+        raise RuntimeError("Open the page first.")
+    s = Session(tab["webSocketDebuggerUrl"])
+    try:
+        if kind == "pdf":
+            r = s.call("Page.printToPDF", {"printBackground": True, "preferCSSPageSize": False}, timeout=90)
+        else:
+            m = s.call("Page.getLayoutMetrics").get("cssContentSize") or {}
+            clip = {"x": 0, "y": 0, "width": min(4000, m.get("width") or 1200), "height": min(15000, m.get("height") or 900), "scale": 1}
+            r = s.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": True, "clip": clip}, timeout=90)
+    finally:
+        s.close()
+    os.makedirs(folder, exist_ok=True)
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", tab.get("title") or "page").strip(" .")[:90] or "page"
+    dest, n = os.path.join(folder, f"{name}.{kind}"), 2
+    while os.path.exists(dest):
+        dest, n = os.path.join(folder, f"{name} ({n}).{kind}"), n + 1
+    with open(dest, "wb") as f:
+        f.write(base64.b64decode(r["data"]))
+    return dest
 
 
 def touch():
@@ -582,29 +637,37 @@ def status():
         return {k: False for k in SITES}
     out = {}
     for k, (_, _, dom, names) in SITES.items():
-        mine = [c for c in cookies if c.get("domain", "").lstrip(".").endswith(dom)]
+        mine = [c for c in cookies if _belongs(c.get("domain"), dom)]
         out[k] = any(c["name"] in names for c in mine) if names else bool(mine)
     return out
 
 
-def sign_out(site):
+def sign_out(site, cache=False):
     _, _, dom, _ = SITES[site]
     with _lock:
         port = _port()
-        gone = []
+        gone, origins = [], {"/".join(SITES[site][1].split("/")[:3])}
         for c in all_cookies(0):
-            if c.get("domain", "").lstrip(".").endswith(dom):     # a cookie that expired long ago is removed at once
+            if _belongs(c.get("domain"), dom):     # a cookie that expired long ago is removed at once
                 x = {k: c[k] for k in ("name", "domain", "path", "secure", "httpOnly", "sameSite", "partitionKey",
                                        "sourceScheme", "priority") if k in c}
                 x.update(value="", expires=1)
                 gone.append(x)
+                origins.add("https://" + c["domain"].lstrip("."))
         if gone:
             _cdp(port, "Storage.setCookies", {"cookies": gone})
-        origin = "/".join(SITES[site][1].split("/")[:3])
-        try:        # sites such as WhatsApp keep the sign-in in their own storage, not in cookies
-            _cdp(port, "Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "all"})
-        except Exception:
-            pass
+        for origin in origins:
+            try:        # sites such as WhatsApp keep the sign-in in their own storage, not in cookies
+                _cdp(port, "Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "all"})
+            except Exception:
+                pass
+        if cache and _views.get(site):
+            try:
+                s = Session(f"ws://127.0.0.1:{port}/devtools/page/{_views[site]}")
+                s.call("Network.clearBrowserCache")
+                s.close()
+            except Exception:
+                pass
     _cache["at"] = 0
 
 
@@ -614,7 +677,7 @@ def cookies_file(path, domains=None):
     rows = []
     for c in all_cookies():
         d = c.get("domain", "")
-        if domains and not any(d.lstrip(".").endswith(x) for x in domains):
+        if domains and not any(_belongs(d, x) for x in domains):
             continue
         exp = int(c.get("expires") or 0) if not c.get("session") else 0
         rows.append("\t".join([d, "TRUE" if d.startswith(".") else "FALSE", c.get("path", "/"),

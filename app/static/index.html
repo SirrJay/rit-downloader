@@ -377,7 +377,14 @@
         <button class="btn sm ghost" id="plAB" title="Repeat a section: press once at the start, again at the end, a third time to stop" data-no-i18n>A-B</button>
         <button class="btn sm ghost hidden" id="plShot" title="Save this picture (S)">📷 Snapshot</button>
         <span id="plBadge" class="pl-badge hidden" data-no-i18n></span>
-        <button class="btn sm primary hidden" id="plDownload" title="Download what you are watching or listening to">Download this</button>
+        <button class="btn sm hidden" id="plResume" title="Go to where you stopped last time" data-no-i18n></button>
+        <label class="inline-sel">Sound
+          <select id="plSound" title="Change how it sounds">
+            <option value="">Normal</option><option value="voice">Clear speech (sermons, talks)</option><option value="bass">More bass</option>
+            <option value="night">Night (even loudness)</option><option value="loud">Louder (quiet recordings)</option>
+          </select>
+        </label>
+        <button class="btn sm primary hidden" id="plDownload" title="Save this as audio or video, in the format you choose">⬇ Download</button>
         <span class="muted small pl-keys">Keys: Space play/pause · ← → 10 s · Shift+← → previous/next · 0-9 jump · &lt; &gt; speed · S snapshot · M mute · F full screen</span>
       </div>
     </div>
@@ -432,6 +439,7 @@
         <button data-tm="audio" class="tl-mode" role="tab"><b>🎵 Take out the sound</b><small>Save the sound of videos as audio files</small></button>
         <button data-tm="pdf" class="tl-mode" role="tab"><b>📑 PDF tools</b><small>Join, split, lock or unlock PDF files</small></button>
         <button data-tm="stems" class="tl-mode" role="tab"><b>🎤 Separate music</b><small>Vocals, instrumental, drums, bass, guitar and piano, each on its own</small></button>
+        <button data-tm="vault" class="tl-mode" role="tab"><b>🔐 Lock and unlock files</b><small>Put a password on any file, or open locked files with their password</small></button>
         <button data-tm="studio" class="tl-mode" role="tab"><b>🎚 Audio studio</b><small>Change the key or speed, even out the loudness, remove noise</small></button>
       </div>
     </div>
@@ -514,6 +522,19 @@
             <p class="muted small" id="tlPdfPwNote"></p>
           </div>
           <p class="note" id="tlPdfNote"></p>
+        </div>
+
+        <div id="tlOptVault" class="tl-opt hidden">
+          <label class="field">What to do
+            <select id="tlVtAct">
+              <option value="unlock">Unlock: open files that have a password</option>
+              <option value="lock">Lock: put a password on files</option>
+            </select>
+          </label>
+          <label class="field">Password <input type="password" id="tlVtPw" autocomplete="new-password"></label>
+          <label class="field" id="tlVtPw2Row">Repeat password <input type="password" id="tlVtPw2" autocomplete="new-password"></label>
+          <label class="toggle" id="tlVtOneRow"><input type="checkbox" id="tlVtOne"><span></span> Put all the files in one locked ZIP</label>
+          <p class="note" id="tlVtNote" data-no-i18n></p>
         </div>
 
         <div id="tlOptStems" class="tl-opt hidden">
@@ -655,6 +676,29 @@
       </div>
     </div>
 
+    <div class="card tp hidden" id="tpBox" data-no-i18n>
+      <div class="tp-head"><b id="tpTitle"></b><span class="muted small" id="tpNow"></span><span class="lp-space"></span>
+        <button class="btn ghost sm" id="tpFull" data-tp="full"></button><button class="btn ghost icon sm" data-tp="close" id="tpClose">✕</button></div>
+      <div class="tp-parts" id="tpParts"></div>
+      <video id="tpMedia" class="hidden" playsinline preload="metadata"></video>
+      <div class="tp-wave" id="tpWave"><div id="tpShape"></div><input type="range" id="tpPos" min="0" max="1000" value="0" step="0.5"></div>
+      <div class="tp-ctl">
+        <button class="btn ghost icon" data-tp="prev" id="tpPrev">⏮</button>
+        <button class="btn ghost icon" data-tp="back" id="tpBack">−10</button>
+        <button class="btn primary tp-play" data-tp="play" id="tpPlay">▶</button>
+        <button class="btn ghost icon" data-tp="fwd" id="tpFwd">+10</button>
+        <button class="btn ghost icon" data-tp="next" id="tpNext">⏭</button>
+        <button class="btn ghost icon" data-tp="stop" id="tpStop">⏹</button>
+        <span id="tpTime" class="small">0:00 / 0:00</span><span class="lp-space"></span>
+        <button class="btn sm" data-tp="compare" id="tpCmp"></button>
+        <button class="btn sm ghost" data-tp="ab" id="tpAB">A-B</button>
+        <button class="btn ghost icon" data-tp="repeat" id="tpRep">↻</button>
+        <select id="tpSpeed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        <span class="tp-vol">🔊<input type="range" id="tpVol" min="0" max="1" step="0.05" value="1"></span>
+      </div>
+      <div class="tp-mix hidden" id="tpMix"></div>
+    </div>
+
     <div class="card tl-jobs">
       <div class="tl-listhead"><h3>Results</h3><span class="lp-space"></span>
         <button class="btn ghost sm" id="tlCancelAll">Stop all</button>
@@ -669,16 +713,23 @@
   <div class="acc-wrap">
     <div class="card acc-head">
       <div>
-        <h2>Your accounts</h2>
+        <h2>Your accounts and Google</h2>
         <p class="muted">Sign in to your social media here, each in its own tab. Videos you can see when signed in (private, members-only or age-restricted) then download with no extra steps.</p>
       </div>
       <div class="acc-headopts">
         <label class="toggle"><input type="checkbox" data-set="use_accounts"><span></span> Use these sign-ins for downloads</label>
+        <label class="field">Refresh open sites by themselves
+          <select data-set="accounts_refresh" data-num title="Only while you are not using the site, and never while something is playing or being typed">
+            <option value="0">Never</option><option value="5">When 5 minutes old</option><option value="15">When 15 minutes old</option><option value="60">When 1 hour old</option>
+          </select>
+        </label>
         <p class="note">Each site opens right here, inside Rit Downloader, in its own private browser. You type your password on the site itself: Rit Downloader never sees it, and your usual browser is not touched.</p>
       </div>
     </div>
     <div id="accNoBrowser" class="banner2 warn hidden"><span>Microsoft Edge, Google Chrome or Brave is needed for this. Install one of them, then come back.</span></div>
-    <nav class="acc-tabs" id="accTabs" data-no-i18n></nav>
+    <div class="acc-strip"><button class="btn ghost icon sm" id="accLeft" title="More sites on the left">◀</button>
+      <nav class="acc-tabs" id="accTabs" data-no-i18n></nav>
+      <button class="btn ghost icon sm" id="accRight" title="More sites on the right">▶</button></div>
     <div class="card acc-panel" id="accPanel" data-no-i18n></div>
     <div class="card acc-view hidden" id="accView" data-no-i18n></div>
   </div>
@@ -997,6 +1048,7 @@
 <script src="/static/links.js"></script>
 <script src="/static/player.js"></script>
 <script src="/static/inbrowser.js"></script>
+<script src="/static/toolplayer.js"></script>
 <script src="/static/tools.js"></script>
 </body>
 </html>

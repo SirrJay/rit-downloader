@@ -11,6 +11,8 @@ const S = {
   history: [], lastIdx: null, view: "grid", renderedCount: 0,
 };
 
+window.ritSettings = () => S.settings;       // for scripts that have an S of their own
+
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch("/api/" + path, opt);
@@ -150,6 +152,21 @@ $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest("button, .chip");
   if (b && e.detail > 0) setTimeout(() => b.blur(), 0);
+});
+
+/* ---------------------------------------------------------------- show / hide every password box */
+const EYE = '<svg class="ico" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = EYE.replace("</svg>", '<path d="M4 4l16 16"/></svg>');
+$$("input[type=password]").forEach((inp) => {
+  const wrap = document.createElement("span"); wrap.className = "pw-wrap"; wrap.dataset.noI18n = "";
+  inp.replaceWith(wrap); wrap.appendChild(inp);
+  const b = document.createElement("button"); b.type = "button"; b.className = "pw-eye"; b.tabIndex = -1;
+  const draw = () => { const on = inp.type === "text"; b.innerHTML = on ? EYE_OFF : EYE; b.title = on ? t("Hide the password") : t("Show the password"); b.setAttribute("aria-label", b.title); };
+  b.addEventListener("click", (e) => { e.preventDefault(); inp.type = inp.type === "password" ? "text" : "password"; draw(); inp.focus(); });
+  wrap.appendChild(b); draw();
+  inp.hidePassword = () => { inp.type = "password"; draw(); };
+  if (inp.form) inp.form.addEventListener("submit", inp.hidePassword);        // hidden again once it is used
+  document.addEventListener("langchange", draw);
 });
 
 /* ---------------------------------------------------------------- search */

@@ -38,7 +38,8 @@ const InBrowser = (() => {
   }
 
   const S = { site: "", info: {}, page: null, br: null, cur: "", pages: {}, popups: {}, titles: {}, url: "", w: 0, h: 0,
-              shown: false, ready: false, box: null, onState: null, cursorT: 0, name: "", logo: "" };
+              shown: false, ready: false, box: null, onState: null, cursorT: 0, name: "", logo: "",
+              news: {}, onNews: null, left: {}, usedAt: Date.now(), zoom: {}, max: false, fixed: {}, signedIn: false };
   // S.pages[site] = target id of the site's page; S.popups[site] = [target ids of pop-ups and new tabs it opened]
 
   // ------------------------------------------------------------------ the panel
@@ -55,7 +56,11 @@ const InBrowser = (() => {
         <button class="btn sm primary" data-ib="dl" title="${esc(t("Download the video on this page"))}">⬇ ${esc(t("Download"))}</button>
         <button class="btn sm" data-ib="play" title="${esc(t("Play this page's video in the Rit player"))}">▶ ${esc(t("Play"))}</button>
         <span class="ib-acct" id="ibAcct"></span>
+        <button class="btn ghost icon sm" data-ib="tab" title="${esc(t("New tab"))}">＋</button>
+        <button class="btn ghost icon sm" data-ib="more" title="${esc(t("More: zoom, save the page, repair"))}">⋯</button>
+        <button class="btn ghost icon sm" data-ib="max" id="ibMax" title="${esc(t("Fill the screen (Esc to go back)"))}">⛶</button>
       </div>
+      <div class="ib-err hidden" id="ibErr"></div>
       <div class="ib-pages hidden" id="ibPages"></div>
       <div class="ib-view" id="ibView">
         <img class="ib-img" id="ibImg" alt="" draggable="false">
@@ -67,13 +72,13 @@ const InBrowser = (() => {
     box.querySelector(".ib-bar").addEventListener("click", (e) => {
       const b = e.target.closest("[data-ib]"); if (!b) return;
       ({ back: () => history(-1), fwd: () => history(1), reload: () => S.page && S.page.fire("Page.reload", {}),
-         home: () => go(S.info.url), dl: () => offer(S.url, b), play: () => playHere(S.url) }[b.dataset.ib] || (() => {}))();
+         home: () => go(S.info.url), dl: () => offer(S.url, b), play: () => playHere(S.url),
+         tab: newTab, max: () => maximize(!S.max), more: () => moreMenu(b) }[b.dataset.ib] || (() => {}))();
     });
     $("#ibUrl").addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       const v = e.target.value.trim(); if (!v) return;
-      go(/^[a-z][\w+.-]*:\/\//i.test(v) ? v : /^[^\s]+\.[^\s]{2,}$/.test(v) ? "https://" + v
-        : "https://www.google.com/search?q=" + encodeURIComponent(v));
+      go(address(v));
       $("#ibKey").focus();
     });
     $("#ibPages").addEventListener("click", (e) => {
@@ -84,6 +89,88 @@ const InBrowser = (() => {
     });
     new ResizeObserver(() => fit()).observe($("#ibView"));
     window.addEventListener("resize", () => fit());
+    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && S.max) maximize(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.max && !document.fullscreenElement) maximize(false); }, true);
+  }
+  /** What was typed in an address or search box: an address, or words to search on Google. */
+  function address(v) {
+    return /^https?:\/\//i.test(v) ? v : !/\s/.test(v) && /^[^\s/]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(v) ? "https://" + v
+      : "https://www.google.com/search?q=" + encodeURIComponent(v);
+  }
+  // ------------------------------------------------------------------ fill the screen
+  function maximize(on) {
+    if (!S.box) return;
+    S.max = !!on;
+    document.body.classList.toggle("ib-maxed", S.max);
+    const b = $("#ibMax"); if (b) b.classList.toggle("on", S.max);
+    if (S.max && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});     // whole screen when allowed, else the whole window
+    if (!S.max && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    fit(true); $("#ibKey").focus({ preventScroll: true });
+  }
+  async function newTab() {
+    if (!S.br || !S.site) return;
+    const url = "https://www.google.com/";
+    try {
+      const { targetId } = await S.br.send("Target.createTarget", { url });
+      (S.popups[S.site] = S.popups[S.site] || []).push(targetId); S.titles[targetId] = t("New tab");
+      await attach(targetId); $("#ibUrl").focus(); $("#ibUrl").select();
+    } catch { toast(t("The browser could not be started."), "bad"); }
+  }
+  // ------------------------------------------------------------------ a site that answers with an error
+  function problem(status) {
+    const box = $("#ibErr");
+    if (!status) { box.classList.add("hidden"); return; }
+    // 400 and 431 come from what the site saved here (old or oversized sign-in data): start clean by itself when nothing is lost
+    if ((status === 400 || status === 431) && !S.signedIn && !S.fixed[S.site]) { S.fixed[S.site] = true; return repair(true); }
+    box.innerHTML = `<span>⚠ ${esc(t("{name} answered with an error ({n}).", { name: S.name, n: status }))}</span>
+      <button class="btn sm" data-fix="again">${esc(t("Try again"))}</button>
+      ${status < 500 ? `<button class="btn sm" data-fix="repair">${esc(t("Repair this site"))}</button>` : ""}`;
+    box.classList.remove("hidden");
+    box.onclick = (e) => {
+      const b = e.target.closest("[data-fix]"); if (!b) return;
+      if (b.dataset.fix === "again") { box.classList.add("hidden"); go(S.info.url); }
+      else if (confirmInline(t("Repair {name}? It forgets what the site saved here, so you sign in again.", { name: S.name }))) repair(false);
+    };
+  }
+  async function repair(auto) {
+    const site = S.site; $("#ibErr").classList.add("hidden");
+    wait(true, t("Repairing the site..."));
+    try { await api("accounts/repair", { site }); } catch (e) { wait(false); return toast(t(e.message), "bad"); }
+    if (S.site !== site) return;
+    if (!auto) toast(t("Repaired. Sign in again if the site asks."), "ok");
+    go(S.info.url);
+    setTimeout(() => wait(false), 4000);
+  }
+  // ------------------------------------------------------------------ news and fresh pages
+  function news(tid, title) {              // "(3) WhatsApp": the number of new messages or notifications
+    const site = Object.keys(S.pages).find((k) => S.pages[k] === tid); if (!site) return;
+    const m = /^\s*[([](\d+)\+?[)\]]/.exec(title || ""), n = m ? +m[1] : 0, old = S.news[site] || 0;
+    if (n === old) return;
+    S.news[site] = n;
+    if (S.onNews) S.onNews(site, n > old && !(S.shown && S.site === site) ? n - old : 0);
+  }
+  const BUSY = `(() => { const e = document.activeElement, ed = e && (e.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.tagName)) && (e.value || e.textContent || "").trim();
+    return !!ed || [...document.querySelectorAll("video, audio")].some((m) => !m.paused && !m.muted) || [...document.querySelectorAll("textarea")].some((x) => x.offsetParent && x.value.trim()); })()`;
+  const LIVE = ["whatsapp"];               // keeps itself up to date: never reloaded
+  const age = () => (window.ritSettings().accounts_refresh ?? 15) * 60000;       // Accounts > "Refresh open sites by themselves"
+  async function freshen() {               // the page in view, not used for a while: show what is new
+    if (!age() || !S.page || !S.ready || LIVE.includes(S.site) || Date.now() - S.usedAt < age()) return;
+    if (S.cur !== S.pages[S.site] || !(() => { try { return new URL(S.url).origin === new URL(S.info.url).origin; } catch { return false; } })()) return;
+    if ((await evalIn(BUSY)) !== false) return;
+    S.usedAt = Date.now(); S.page.fire("Page.reload", {});
+  }
+  setInterval(() => { if (S.shown) freshen(); }, 30000);
+  /** Reload every open site (the button in Accounts). */
+  async function refreshAll() {
+    for (const [site, tid] of Object.entries(S.pages)) {
+      if (LIVE.includes(site)) continue;
+      const c = new Cdp(wsFor(tid));
+      try {
+        await c.open();
+        const r = await c.send("Runtime.evaluate", { expression: BUSY, returnByValue: true });
+        if (!r.result.value) await c.send("Page.reload", {});
+      } catch { /* closed meanwhile */ } finally { c.close(); }
+    }
   }
 
   function wait(on, text) {
@@ -93,11 +180,16 @@ const InBrowser = (() => {
   }
 
   // ------------------------------------------------------------------ open a site / switch page
-  async function show(site, name, logo) {
-    S.shown = true;
+  async function show(site, name, logo, o = {}) {
+    S.shown = true; S.signedIn = !!o.signedIn; $("#ibErr").classList.add("hidden");
+    if (S.news[site] && S.onNews) setTimeout(() => S.onNews(site, 0), 0);
     S.name = name || S.name; S.logo = logo || S.logo;
     $("#ibSite").innerHTML = `<span class="acc-logo">${logo || ""}</span><b>${esc(name)}</b>`;
-    if (S.site === site && S.page && !S.page.closed) { start(); return; }
+    if (S.site === site && S.page && !S.page.closed) {
+      await fit(true); if (o.url) go(o.url); else freshen();
+      return;
+    }
+    if (S.site) S.left[S.site] = S.usedAt;
     if (S.site && S.page) S.page.fire("Runtime.evaluate", { expression: "document.querySelectorAll('video, audio').forEach((m) => m.pause())" });
     S.site = site;
     wait(true, t("Opening..."));
@@ -109,7 +201,9 @@ const InBrowser = (() => {
     S.info = info;
     S.pages[site] = info.target;
     await connectBrowser(info);
-    await attach(info.target, info.fresh ? info.url : "");
+    await attach(info.target, o.url || (info.fresh ? info.url : ""));
+    S.usedAt = info.fresh || o.url ? Date.now() : (S.left[site] || Date.now());
+    if (!info.fresh && !o.url) setTimeout(() => { if (S.site === site) freshen(); }, 1500);
   }
 
   async function connectBrowser(info) {
@@ -126,7 +220,7 @@ const InBrowser = (() => {
       if (owner === S.site) attach(ti.targetId);           // a sign-in pop-up or a link opened in a new tab
     };
     br.on["Target.targetInfoChanged"] = ({ targetInfo: ti }) => {
-      if (S.titles[ti.targetId] !== undefined || Object.values(S.pages).includes(ti.targetId)) { S.titles[ti.targetId] = ti.title || ti.url; renderPages(); }
+      if (S.titles[ti.targetId] !== undefined || Object.values(S.pages).includes(ti.targetId)) { S.titles[ti.targetId] = ti.title || ti.url; renderPages(); news(ti.targetId, ti.title); }
     };
     br.on["Target.targetDestroyed"] = ({ targetId }) => {
       for (const k of Object.keys(S.popups)) S.popups[k] = S.popups[k].filter((x) => x !== targetId);
@@ -167,6 +261,10 @@ const InBrowser = (() => {
       $("#ibImg").src = "data:image/jpeg;base64," + data;
       wait(false);
     };
+    page.on["Network.responseReceived"] = ({ type, frameId, response }) => {       // the page itself, not its parts
+      if (type !== "Document" || frameId !== tid || S.page !== page) return;
+      if (/^https?:/.test(response.url)) problem([400, 431, 500, 502, 503, 504].includes(response.status) ? response.status : 0);
+    };
     page.on["Page.frameNavigated"] = ({ frame }) => { if (!frame.parentId) setUrl(frame.url); };
     page.on["Page.navigatedWithinDocument"] = ({ url }) => setUrl(url);
     page.on["Page.javascriptDialogOpening"] = ({ type, message, defaultPrompt }) => {
@@ -183,7 +281,8 @@ const InBrowser = (() => {
       if (files.length) page.fire("DOM.setFileInputFiles", { files: mode === "selectMultiple" ? files : files.slice(0, 1), backendNodeId });
     };
     await page.send("Page.enable").catch(() => {});
-    page.fire("Emulation.setUserAgentOverride", { userAgent: S.info.ua, userAgentMetadata: S.info.meta });
+    page.fire("Network.enable", { maxTotalBufferSize: 100000, maxResourceBufferSize: 50000 });
+    if (S.info.rename) page.fire("Emulation.setUserAgentOverride", { userAgent: S.info.ua, userAgentMetadata: S.info.meta });
     page.fire("Emulation.setFocusEmulationEnabled", { enabled: true });
     page.fire("Page.setInterceptFileChooserDialog", { enabled: true });
     page.fire("Page.bringToFront", {});
@@ -239,31 +338,36 @@ const InBrowser = (() => {
     const main = S.box.closest("main");
     if (main) {        // the page fills the tab down to the bottom of the window; the app page itself does not scroll
       main.scrollTop = 0;
-      const top = view.getBoundingClientRect().top, bottom = main.getBoundingClientRect().bottom;
-      view.style.height = Math.max(300, Math.floor(bottom - top - 16)) + "px";
+      const top = view.getBoundingClientRect().top, bottom = S.max ? window.innerHeight : main.getBoundingClientRect().bottom - 16;
+      view.style.height = Math.max(300, Math.floor(bottom - top)) + "px";
     }
-    const w = Math.max(200, Math.floor(view.clientWidth)), h = Math.max(200, Math.floor(view.clientHeight));
+    const z = zoomOf(), w = Math.max(200, Math.floor(view.clientWidth / z)), h = Math.max(200, Math.floor(view.clientHeight / z));
     if (!S.page || !S.ready || (!force && w === S.w && h === S.h)) return;
     S.w = w; S.h = h;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = density();
     S.page.fire("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr, mobile: false,
       screenWidth: w, screenHeight: h });
     start(dpr);
   }
-  function start(dpr = Math.min(2, window.devicePixelRatio || 1)) {
+  // On a narrow window the page is drawn a little smaller, so that the menus sites hide on narrow screens stay visible.
+  const zoomOf = () => S.zoom[S.site] || Math.max(.7, Math.min(1, ($("#ibView").clientWidth || 1100) / 1100));
+  const density = () => Math.min(2, window.devicePixelRatio || 1) * zoomOf();
+  function setZoom(z) { S.zoom[S.site] = z ? Math.max(.4, Math.min(2, Math.round(z * 10) / 10)) : 0; fit(true); toast(Math.round(zoomOf() * 100) + "%"); }
+  function start(dpr = density()) {
     if (!S.page || !S.ready || !S.shown) return;
     S.page.fire("Page.stopScreencast", {});
     S.page.fire("Page.startScreencast", { format: "jpeg", quality: 82, maxWidth: Math.round(S.w * dpr), maxHeight: Math.round(S.h * dpr), everyNthFrame: 1 });
   }
   function hide() {
-    S.shown = false;
+    if (S.max) maximize(false);
+    S.shown = false; S.left[S.site] = S.usedAt;
     if (S.page) S.page.fire("Page.stopScreencast", {});
   }
 
   // ------------------------------------------------------------------ mouse, keyboard, paste
   const mods = (e) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
   const BTN = ["left", "middle", "right"];
-  function at(e) { const r = $("#ibImg").getBoundingClientRect(); return { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) }; }
+  function at(e) { const r = $("#ibImg").getBoundingClientRect(); const z = zoomOf(); return { x: Math.round((e.clientX - r.left) / z), y: Math.round((e.clientY - r.top) / z) }; }
   function mouse(type, e, extra = {}) {
     if (!S.page || !S.ready) return;
     S.page.fire("Input.dispatchMouseEvent", { type, ...at(e), modifiers: mods(e), buttons: e.buttons, ...extra });
@@ -273,7 +377,7 @@ const InBrowser = (() => {
     let down = false, moveQ = null;
     view.addEventListener("mousedown", (e) => {
       if (e.target.closest("#ibMenu")) return;
-      e.preventDefault(); menu(false);
+      e.preventDefault(); menu(false); S.usedAt = Date.now();
       key.focus({ preventScroll: true });
       down = true;
       mouse("mousePressed", e, { button: BTN[e.button] || "left", clickCount: e.detail || 1 });
@@ -294,7 +398,9 @@ const InBrowser = (() => {
       });
     });
     view.addEventListener("wheel", (e) => {
-      e.preventDefault();
+      if (e.target.closest("#ibMenu")) return;
+      e.preventDefault(); S.usedAt = Date.now();
+      if (e.ctrlKey) { if (Date.now() - (S.zoomT || 0) > 120) { S.zoomT = Date.now(); setZoom(zoomOf() + (e.deltaY < 0 ? .1 : -.1)); } return; }
       const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? S.h : 1;
       mouse("mouseWheel", e, { button: "none", deltaX: e.deltaX * k, deltaY: e.deltaY * k });
     }, { passive: false });
@@ -302,11 +408,14 @@ const InBrowser = (() => {
     view.addEventListener("dblclick", (e) => e.preventDefault());
 
     key.addEventListener("keydown", (e) => {
-      e.stopPropagation();
+      e.stopPropagation(); S.usedAt = Date.now();
       if (e.isComposing || e.keyCode === 229) return;            // typing with an input method (Chinese, Hindi...)
       const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       if (ctrl && k === "v") return;                             // the paste event below sends the text
       if (ctrl && (k === "c" || k === "x")) setTimeout(copySelection, 80);
+      if (ctrl && ["=", "+", "-", "0"].includes(k)) { e.preventDefault(); setZoom(k === "0" ? 0 : zoomOf() + (k === "-" ? -.1 : .1)); return; }
+      if (ctrl && k === "t") { e.preventDefault(); newTab(); return; }
+      if (e.key === "Escape" && S.max && !document.fullscreenElement) { e.preventDefault(); maximize(false); return; }
       if (ctrl && k === "l") { e.preventDefault(); $("#ibUrl").focus(); $("#ibUrl").select(); return; }
       if ((ctrl && k === "r") || e.key === "F5") { e.preventDefault(); S.page && S.page.fire("Page.reload", {}); return; }
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); history(e.key === "ArrowLeft" ? -1 : 1); return; }
@@ -373,8 +482,9 @@ const InBrowser = (() => {
     const m = $("#ibMenu");
     m.innerHTML = items.map(([k, l]) => `<button data-m="${k}">${esc(l)}</button>`).join("");
     const r = $("#ibView").getBoundingClientRect();
-    m.style.left = Math.min(e.clientX - r.left, r.width - 230) + "px";
-    m.style.top = Math.min(e.clientY - r.top, r.height - items.length * 34 - 10) + "px";
+    m.style.right = "auto";
+    m.style.left = Math.max(0, Math.min(e.clientX - r.left, r.width - 230)) + "px";
+    m.style.top = Math.max(0, Math.min(e.clientY - r.top, r.height - items.length * 34 - 10)) + "px";
     menu(true);
     m.onclick = (ev) => {
       const b = ev.target.closest("[data-m]"); if (!b) return;
@@ -390,6 +500,28 @@ const InBrowser = (() => {
       else if (act === "dl-page") offer(S.url, b);
       else if (act === "back") history(-1);
       else if (act === "reload") S.page && S.page.fire("Page.reload", {});
+    };
+  }
+  /** The ⋯ button. */
+  function moreMenu() {
+    const m = $("#ibMenu");
+    if (!m.classList.contains("hidden")) return menu(false);
+    const items = [["zin", "＋ " + t("Bigger")], ["zout", "－ " + t("Smaller: see more of the page")], ["z0", t("Normal size")],
+      ["pdf", "📄 " + t("Save this page as PDF")], ["png", "🖼 " + t("Save this page as a picture")], ["repair", "🛠 " + t("Repair this site")]];
+    m.innerHTML = items.map(([k, l]) => `<button data-m="${k}">${esc(l)}</button>`).join("");
+    m.style.left = "auto"; m.style.right = "8px"; m.style.top = "6px";
+    menu(true);
+    m.onclick = async (ev) => {
+      const b = ev.target.closest("[data-m]"); if (!b) return;
+      const a = b.dataset.m;
+      if (a === "zin") return setZoom(zoomOf() + .1);
+      if (a === "zout") return setZoom(zoomOf() - .1);
+      if (a === "z0") return setZoom(0);
+      if (a === "repair") { if (confirmInline(t("Repair {name}? It forgets what the site saved here, so you sign in again.", { name: S.name }))) { menu(false); repair(false); } return; }
+      menu(false); toast(t("Saving the page..."));
+      try { await api("accounts/savepage", { target: S.cur, kind: a }); toast(t("Saved in the “Rit Accounts” folder of your download folder."), "ok"); }
+      catch (x) { toast(t(x.message), "bad"); }
+      fit(true);
     };
   }
   function menu(on) { const m = $("#ibMenu"); if (m) m.classList.toggle("hidden", !on); }
@@ -450,13 +582,18 @@ const InBrowser = (() => {
   setInterval(() => { if (Object.keys(S.pages).length) api("accounts/ping", {}).catch(() => {}); }, 30000);
 
   async function closeSite(site) {
-    delete S.pages[site]; delete S.popups[site];
+    if (S.max && S.site === site) maximize(false);
+    for (const p of S.popups[site] || []) if (S.br) S.br.fire("Target.closeTarget", { targetId: p });
+    delete S.pages[site]; delete S.popups[site]; delete S.news[site]; delete S.left[site];
     if (S.site === site) { if (S.page) S.page.close(); S.page = null; S.site = ""; S.cur = ""; }
     await api("accounts/closeview", { site }).catch(() => {});
   }
 
   return {
-    build, show, hide, closeSite, fit,
+    build, show, hide, closeSite, fit, maximize, refreshAll, address,
+    badge: (site) => S.news[site] || 0,
+    signedIn(on) { S.signedIn = on; },
+    onNews(fn) { S.onNews = fn; },
     isOpen: (site) => !!S.pages[site],
     current: () => S.site,
     onState(fn) { S.onState = fn; },

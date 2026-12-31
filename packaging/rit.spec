@@ -6,7 +6,7 @@ import shutil
 import sys
 import zipfile
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 APP = os.path.join(ROOT, "app")
@@ -56,10 +56,13 @@ hidden = collect_submodules("yt_dlp") + collect_submodules("yt_dlp_ejs") + [
     "PIL.Image", "PIL.ImageOps", "PIL.ImageFilter", "PIL.ImageDraw", "pillow_heif",
     # 1.10: documents (PDF to Word and more), PDF tools, in-app sites
     "docs", "pdfword", "stems", "pypdf", "cryptography", "docx", "mammoth", "markdown", "lxml.etree", "lxml._elementpath",
-] + collect_submodules("mammoth") + collect_submodules("markdown.extensions")
+    # 1.11: locked files (Office, ZIP, 7z)
+    "vault", "olefile", "psutil", "bcj", "pyppmd", "inflate64", "multivolumefile", "texttable",
+] + collect_submodules("mammoth") + collect_submodules("markdown.extensions") + collect_submodules("msoffcrypto") + \
+    collect_submodules("pyzipper") + collect_submodules("py7zr")
 _pdfium = [collect_all(m) for m in ("pypdfium2", "pypdfium2_raw")]
 hidden += [h for _, _, hs in _pdfium for h in hs]
-doc_datas = collect_data_files("docx") + [d for ds, _, _ in _pdfium for d in ds]
+doc_datas = collect_data_files("docx") + copy_metadata("py7zr") + copy_metadata("msoffcrypto-tool") + [d for ds, _, _ in _pdfium for d in ds]
 doc_bins = [b for _, bs, _ in _pdfium for b in bs]
 if IS_WIN:
     hidden += ["pystray._win32"]

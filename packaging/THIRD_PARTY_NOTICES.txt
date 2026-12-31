@@ -27,6 +27,12 @@ mammoth ........... BSD-2-Clause                       https://github.com/mwilli
 Markdown .......... BSD-3-Clause                       https://github.com/Python-Markdown/markdown
 lxml .............. BSD-3-Clause                       https://github.com/lxml/lxml
 cryptography ...... Apache 2.0 or BSD-3-Clause         https://github.com/pyca/cryptography
+msoffcrypto-tool .. MIT                                https://github.com/nolze/msoffcrypto-tool
+olefile ........... BSD-2-Clause                       https://github.com/decalage2/olefile
+pyzipper .......... MIT                                https://github.com/danifus/pyzipper
+py7zr ............. LGPL v2.1+                         https://github.com/miurahr/py7zr
+pyppmd, pybcj, inflate64, multivolumefile: LGPL v2.1+  https://codeberg.org/miurahr
+psutil / texttable  BSD-3-Clause / MIT                 https://github.com/giampaolo/psutil
 
 The music separation add-on is not bundled. It is downloaded only when you choose to install it:
 Python (standalone) PSF License and others             https://github.com/astral-sh/python-build-standalone

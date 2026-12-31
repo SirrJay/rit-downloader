@@ -15,3 +15,6 @@ pypdfium2
 python-docx
 mammoth
 markdown
+msoffcrypto-tool
+pyzipper
+py7zr

@@ -95,8 +95,10 @@ def js_keys():
     # Tools and Accounts
     tsrc = open(os.path.join(STATIC, "tools.js"), encoding="utf-8").read()
     keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', tsrc)
-    for block in ("HELP", "TIPS", "ST", "PDF_NOTE", "PDFW", "STEM"):
+    for block in ("HELP", "TIPS", "ST", "PDF_NOTE", "PDFW", "STEM", "VAULT_NOTE"):
         keys += re.findall(r':\s*"([^"]+)"', re.search(r"const " + block + r" = \{(.*?)\};", tsrc, re.S).group(1))
+    # the player and mixer inside Tools
+    keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', open(os.path.join(STATIC, "toolplayer.js"), encoding="utf-8").read())
     # the sites shown inside the app (Accounts)
     isrc = open(os.path.join(STATIC, "inbrowser.js"), encoding="utf-8").read()
     keys += re.findall(r'\bt\(\s*"((?:[^"\\]|\\.)*)"', isrc)
@@ -115,6 +117,13 @@ EXTRA = ["Results for your picture", "Reading the text in the picture...", "Sear
          "so nothing is downloaded that you did not choose.",
          "Analysing (pass 1 of 2)...", "Compressing (pass 2 of 2)...",
          "Sound copied without re-encoding (no quality lost)", "Picture copied without re-encoding (no quality lost)",
+         # 1.11: locked files, the mixer, accounts
+         "The password is not right.", "This file is not locked with a password.",
+         "This kind of locked file cannot be opened here. PDF, Word, Excel, PowerPoint, ZIP and 7z files can.",
+         "This file already has a password.", "There is not enough free space for the unlocked files.", "This archive is damaged.",
+         "Locking...", "Unlocking...", "Mixing...", "ZIP with a password (AES-256)", "Opens with your password (AES-256)",
+         "This file could not be found. It may have been moved or deleted.", "Choose a folder.",
+         "This page could not be saved.", "Open the page first.",
          # 1.10: documents and the separation engine
          "Converting with Microsoft Word...", "Converting with Microsoft Excel...", "Converting with Microsoft PowerPoint...",
          "Downloading PyTorch (the largest part, about 250 MB)...", "Installing the separation engine...", "Converting...",

@@ -24,6 +24,7 @@ import zipfile
 import docs
 import partget
 import paths
+import vault
 
 NOWINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -160,6 +161,15 @@ class Manager:
                   and (f.lower().endswith(".pdf") or kind_of(f) == "image")]
             new = [ToolJob(kind, ok[0], opts | {"files": ok}, "pdf")] if len(ok) >= 2 else []
             files = []
+        if kind == "mix":                         # several parts of one song, each at its own volume -> one file
+            ok = [f for f in files if isinstance(f, str) and os.path.isfile(f) and kind_of(f) == "audio"]
+            gains = [max(0.0, min(2.0, float(g))) for g in (opts.get("gains") or [])]
+            new = [ToolJob(kind, ok[0], opts | {"files": ok, "gains": gains}, None)] if ok and len(ok) == len(gains) == len(files) else []
+            files = []
+        if kind == "vault" and opts.get("action") == "lock" and opts.get("together"):
+            ok = [f for f in files if isinstance(f, str) and os.path.isfile(f)]
+            new = [ToolJob(kind, ok[0], opts | {"files": ok}, None)] if ok else []
+            files = []
         for f in files:
             if not isinstance(f, str) or not os.path.isfile(f):
                 continue
@@ -234,6 +244,7 @@ class Manager:
                 _drop(job.dest)
             finally:
                 job.finished = time.time()
+                job.opts.pop("password", None)              # never kept longer than needed
 
 
 def _drop(p):
@@ -287,6 +298,10 @@ def run(job):
         return separate(job)
     if job.kind == "studio":
         return studio(job)
+    if job.kind == "mix":
+        return mix(job)
+    if job.kind == "vault":
+        return vault_job(job)
     if job.kind == "compress":
         if job.src.lower().endswith(".pdf"):
             return compress_pdf(job)
@@ -820,6 +835,69 @@ def separate(job):
         raise Cancelled()
     job.outputs, job.note = files, note
     job.size_out = _folder_size(job.dest)
+
+
+def mix(job):
+    """The mixer's "Save this mix": the parts of a song joined again, each at the chosen volume."""
+    files, gains = job.opts["files"], job.opts["gains"]
+    used = [(f, g) for f, g in zip(files, gains) if g > 0.001]
+    if not used:
+        raise RuntimeError("Every part is silent. Turn at least one up.")
+    fmt = job.opts.get("fmt") if job.opts.get("fmt") in ("flac", "wav", "mp3", "m4a") else "flac"
+    info = probe(used[0][0])
+    name = os.path.basename(os.path.dirname(files[0]))
+    name = name.split(" (separated)")[0] if " (separated)" in name else os.path.splitext(os.path.basename(files[0]))[0]
+    job.dest = unique_path(_out_folder(job), f"{name} (my mix)", fmt)
+    chain = ";".join(f"[{i}:a:0]volume={g:.4f}[p{i}]" for i, (_, g) in enumerate(used))
+    chain += ";" + "".join(f"[p{i}]" for i in range(len(used)))
+    chain += (f"amix=inputs={len(used)}:normalize=0:duration=longest," if len(used) > 1 else "anull,") + \
+        "alimiter=limit=0.98:level=false:attack=2:release=60:latency=1[out]"       # only touches peaks that would distort
+    args = [x for f, _ in used for x in ("-i", f)] + ["-filter_complex", chain, "-map", "[out]"]
+    args += _audio_args(fmt, info["a"], "best") + (["-f", "ipod"] if fmt == "m4a" else []) + [job.dest]
+    _ffmpeg(job, args, info["duration"], stage="Mixing...")
+    job.note = f"{len(used)} parts"
+
+
+# --------------------------------------------------------------------------- lock and unlock files
+def vault_job(job):
+    o, pw = job.opts, job.opts.get("password") or ""
+    if not pw:
+        raise RuntimeError("Type the password to use.")
+    stem, dot = os.path.splitext(os.path.basename(job.src))
+    ext, folder, say = dot[1:].lower() or "bin", _out_folder(job), _progress(job)
+    if o.get("action") == "lock":
+        job.stage = "Locking..."
+        files = o.get("files") or [job.src]
+        how = "zip" if o.get("together") or o.get("as_zip") else vault.lock_kind(job.src)
+        if how == "zip":
+            name = f"{stem} and {len(files) - 1} more (locked)" if len(files) > 1 else f"{stem} (locked)"
+            job.dest = unique_path(folder, name, "zip")
+            vault.lock_zip(files, job.dest, pw, say)
+            job.note = "ZIP with a password (AES-256)"
+        else:
+            job.dest = unique_path(folder, f"{stem} (locked)", ext)
+            (docs.protect if how == "pdf" else vault.lock_office)(job.src, job.dest, pw)
+            job.note = "Opens with your password (AES-256)"
+        return
+    job.stage = "Unlocking..."
+    kind = vault.kind(job.src)
+    if kind in ("pdf", "office"):
+        job.dest = unique_path(folder, f"{stem} (unlocked)", ext)
+        (docs.unlock if kind == "pdf" else vault.unlock_office)(job.src, job.dest, pw)
+        return
+    if kind not in ("zip", "7z"):
+        raise RuntimeError(vault.UNKNOWN)
+    out = _unique_folder(folder, f"{stem} (unlocked)")
+    try:
+        n = (vault.unlock_zip if kind == "zip" else vault.unlock_7z)(job.src, out, pw, say)
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)            # our own new folder: no half-unlocked files are left
+        raise
+    if job.cancel:
+        shutil.rmtree(out, ignore_errors=True)
+        raise Cancelled()
+    job.dest, job.size_out = out, _folder_size(out)
+    job.note = "1 file" if n == 1 else f"{n} files"
 
 
 # --------------------------------------------------------------------------- audio studio: key, speed, loudness, noise

@@ -435,7 +435,7 @@ from flask import Response, stream_with_context  # noqa: E402
 @app.get("/api/play/info")
 def play_info():
     path = request.args.get("path", "")
-    if not E.is_known_path(path) or not os.path.isfile(path):
+    if not E.is_playable_path(path) or not os.path.isfile(path):
         abort(404)
     p = streamer.plan_local(path)
     return jsonify({k: v for k, v in p.items() if k not in ("v", "a")})
@@ -444,13 +444,39 @@ def play_info():
 @app.get("/api/play/stream")
 def play_stream():
     path = request.args.get("path", "")
-    if not E.is_known_path(path) or not os.path.isfile(path):
+    if not E.is_playable_path(path) or not os.path.isfile(path):
         abort(404)
     p = streamer.plan_local(path)
     if p["mode"] == "direct":
         return send_file(path, conditional=True)
     cmd, mime = streamer.local_cmd(path, p, float(request.args.get("t") or 0))
     return Response(stream_with_context(streamer.run_pipe(cmd)), mimetype=mime, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/play/wave")
+def play_wave():
+    """The shape of the sound, as a picture for the seek bar."""
+    path = request.args.get("path", "")
+    if not E.is_playable_path(path) or not os.path.isfile(path):
+        abort(404)
+    png = streamer.waveform(path)
+    if not png:
+        abort(404)
+    return Response(png, mimetype="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/api/files/savecopy")
+def files_savecopy():
+    d = request.get_json() or {}
+    path, folder = d.get("path") or "", d.get("folder") or ""
+    if not E.is_known_path(path) or not os.path.isfile(path):
+        return jsonify(error="This file could not be found. It may have been moved or deleted."), 404
+    if not os.path.isabs(folder) or not os.path.isdir(folder):
+        return jsonify(error="Choose a folder."), 400
+    try:
+        return jsonify(ok=True, path=E.save_copy(path, folder))
+    except OSError as ex:
+        return jsonify(error=str(ex.strerror or ex)), 400
 
 
 def _open_stream(d):
@@ -774,6 +800,31 @@ def accounts_open():
     except Exception as ex:
         return jsonify(error=str(ex)), 400
     return jsonify(ok=True)
+
+
+@app.post("/api/accounts/repair")
+def accounts_repair():
+    """A site that keeps answering with an error: forget what it saved here and start clean (signs out of it)."""
+    site = (request.get_json() or {}).get("site")
+    if site not in browserctl.SITES:
+        return jsonify(error="Unknown site."), 400
+    try:
+        browserctl.sign_out(site, cache=True)
+    except Exception as ex:
+        return jsonify(error=str(ex) or "The browser could not be started."), 400
+    return jsonify(ok=True)
+
+
+@app.post("/api/accounts/savepage")
+def accounts_savepage():
+    """The open page as a PDF or a full-length picture, in the "Rit Accounts" folder."""
+    d = request.get_json() or {}
+    folder = os.path.join(E.settings.get()["download_dir"], "Rit Accounts")
+    try:
+        path = browserctl.save_page(d.get("target"), "png" if d.get("kind") == "png" else "pdf", folder)
+    except Exception as ex:
+        return jsonify(error=str(ex) or "This page could not be saved."), 400
+    return jsonify(ok=True, path=path)
 
 
 @app.post("/api/accounts/signout")

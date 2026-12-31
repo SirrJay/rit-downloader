@@ -86,6 +86,30 @@ def plan_local(path):
 
 
 # --------------------------------------------------------------------------- graphics-card conversion
+_waves = {}
+
+
+def waveform(path):
+    """The shape of a sound as a small white picture on nothing (the page colours it). Kept for the last few files."""
+    try:
+        key = (path, os.path.getmtime(path), os.path.getsize(path))
+    except OSError:
+        return None
+    if key in _waves:
+        return _waves[key]
+    cmd = [_ff("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path, "-filter_complex",
+           "[0:a:0]aformat=channel_layouts=mono,aresample=8000,showwavespic=s=1400x90:colors=white:scale=sqrt[w]",
+           "-map", "[w]", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=90, creationflags=NOWINDOW).stdout or None
+    except (OSError, subprocess.TimeoutExpired):
+        out = None
+    while len(_waves) > 30:
+        _waves.pop(next(iter(_waves)))
+    _waves[key] = out
+    return out
+
+
 _HW = {"checked": False, "enc": None}
 _HW_CANDIDATES = {
     "win": ["h264_nvenc", "h264_qsv", "h264_amf"],

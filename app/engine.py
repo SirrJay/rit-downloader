@@ -165,6 +165,7 @@ DEFAULTS = {
     "wait_live": True,
     "watermark": "remove",         # TikTok and others: "remove" = the clean copy, "keep" = the copy with the logo
     "use_accounts": True,          # use the sign-ins made in the Accounts tab for those sites
+    "accounts_refresh": 15,        # minutes: open sites reload by themselves when unused for this long (0 = never)
     "accounts_seen": [],           # sites signed in through Accounts (checked before a download needs them)
     "search_limit": 50,
     "theme": "dark",
@@ -2294,6 +2295,23 @@ def known_paths():
     return out
 
 
+_tool_sources = set()       # originals of finished sound tools: they may be played (to compare), never deleted
+
+
+def is_playable_path(path):
+    return is_known_path(path) or (bool(path) and os.path.normcase(os.path.abspath(path)) in _tool_sources)
+
+
+def save_copy(path, folder):
+    """Copy a downloaded or made file to a folder the user picked. Never overwrites."""
+    stem, dot = os.path.splitext(os.path.basename(path))
+    dest, n = os.path.join(folder, stem + dot), 2
+    while os.path.exists(dest):
+        dest, n = os.path.join(folder, f"{stem} ({n}){dot}"), n + 1
+    shutil.copy2(path, dest)
+    return dest
+
+
 def is_known_path(path):
     return bool(path) and os.path.normcase(os.path.abspath(path)) in known_paths()
 
@@ -2390,6 +2408,8 @@ def tool_done(job):
     for p in [job.dest] + list(getattr(job, "outputs", None) or []):
         if p:
             _tool_outputs.add(os.path.normcase(os.path.abspath(p)))
+    if job.kind in ("stems", "studio", "audio", "compress", "convert", "mix"):
+        _tool_sources.add(os.path.normcase(os.path.abspath(job.src)))
     rec = job.opts.get("record")
     if rec and job.dest and os.path.isfile(job.dest):
         library.record(rec.get("vid"), rec.get("mode") or "audio", filepath=job.dest, title=rec.get("title"),
