@@ -15,6 +15,8 @@ import urllib.request
 import zipfile
 
 FF_WIN = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
+# the project the one above is made from: same files, used when the first is being replaced or is down
+FF_WIN2 = FF_WIN.replace("/yt-dlp/", "/BtbN/")
 FF_MAC = "https://ffmpeg.martin-riedl.de/redirect/latest/macos/{arch}/release/{name}.zip"
 DENO = "https://github.com/denoland/deno/releases/latest/download/deno-{triple}.zip"
 DENO_TRIPLE = {"win-x64": "x86_64-pc-windows-msvc", "mac-arm64": "aarch64-apple-darwin",
@@ -56,6 +58,21 @@ def _fetch(url, progress, label):
     return zipfile.ZipFile(buf)
 
 
+def _fetch_any(urls, progress, label, waits=(0, 20, 60)):
+    """The first address that works. The files are replaced daily and can be missing for a moment, so try again."""
+    import time
+    err = None
+    for w in waits:
+        time.sleep(w)
+        for u in urls:
+            try:
+                return _fetch(u, progress, label)
+            except (OSError, zipfile.BadZipFile) as ex:      # HTTP errors and dropped connections are OSErrors
+                err = ex
+                progress(f"  {label}: {ex}")
+    raise err
+
+
 def _extract(z, dest, want):
     """Copy files whose basename satisfies want(basename) flat into dest."""
     n = 0
@@ -73,13 +90,13 @@ def _extract(z, dest, want):
 def fetch_ffmpeg(dest, target, progress=print):
     os.makedirs(dest, exist_ok=True)
     if target == "win-x64":
-        z = _fetch(FF_WIN, progress, "ffmpeg")
+        z = _fetch_any((FF_WIN, FF_WIN2), progress, "ffmpeg")
         # shared build: small exes + DLLs (much smaller than two static exes)
         _extract(z, dest, lambda b: b in ("ffmpeg.exe", "ffprobe.exe") or b.lower().endswith(".dll"))
     else:
         arch = "arm64" if target == "mac-arm64" else "amd64"
         for name in ("ffmpeg", "ffprobe"):
-            z = _fetch(FF_MAC.format(arch=arch, name=name), progress, name)
+            z = _fetch_any((FF_MAC.format(arch=arch, name=name),), progress, name)
             _extract(z, dest, lambda b, n=name: b == n)
     ext = ".exe" if target.startswith("win") else ""
     return all(os.path.isfile(os.path.join(dest, n + ext)) for n in ("ffmpeg", "ffprobe"))
@@ -87,7 +104,7 @@ def fetch_ffmpeg(dest, target, progress=print):
 
 def fetch_deno(dest, target, progress=print):
     os.makedirs(dest, exist_ok=True)
-    z = _fetch(DENO.format(triple=DENO_TRIPLE[target]), progress, "deno")
+    z = _fetch_any((DENO.format(triple=DENO_TRIPLE[target]),), progress, "deno")
     return _extract(z, dest, lambda b: b in ("deno", "deno.exe")) > 0
 
 
