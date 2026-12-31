@@ -265,7 +265,7 @@ class Feed:
         return False
 
     def _run(self):
-        pos, tries, size = self.start, 0, FIRST_CHUNK
+        pos, tries, size, born = self.start, 0, FIRST_CHUNK, time.time()
         try:
             while not self.stop.is_set():
                 if self.end is not None and pos > self.end:
@@ -286,6 +286,9 @@ class Feed:
                     continue
                 with r:
                     if r.status_code in (403, 404, 410) or r.status_code >= 400 and r.status_code != 416:
+                        if r.status_code == 403 and self.total is None and time.time() - born < 6 and not self.stop.is_set():
+                            self.stop.wait(1.5)         # a fresh address may need a moment before it works
+                            continue
                         if r.status_code >= 500 and tries < 4:
                             tries += 1
                             time.sleep(min(4, tries))
@@ -472,6 +475,10 @@ def open_remote(url, ydl_opts, quality=720, audio_only=False, fresh=False):
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     s = _pick(info, url, int(quality or 720), audio_only)
+    # YouTube only accepts an address some seconds after giving it out; asked too early it answers "forbidden"
+    used = {s.get(k) for k in ("src", "vsrc", "asrc")} - {None}
+    ready = max([f.get("available_at") or 0 for f in info.get("formats") or [] if f.get("url") in used] or [0])
+    time.sleep(max(0.0, min(15.0, ready - time.time() + 0.3)) if ready else 0)
     with _lock:
         sessions[s["id"]] = s
         _open_cache[ck] = s["id"]

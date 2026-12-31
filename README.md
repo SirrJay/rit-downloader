@@ -2,6 +2,13 @@
 
 Search YouTube (and other sites), load every video a person or channel has published, and download them one at a time or in bulk, as video or audio, in the quality you choose.
 
+## Fixed in 1.11.1
+- **Online videos that did not play.** YouTube only accepts a video's address a few seconds after giving it out. The player asked too early, so some videos stayed black. It now waits for the right moment, and no longer looks the same video up again and again.
+- **"YouTube asked to confirm you're not a robot".** The video now plays in YouTube's own player, in the same place and with the same buttons. **Sign in to YouTube** in Accounts usually ends the check, and the player now uses that sign-in. The app also asks YouTube much less often.
+- **The ▶ button** tries again when an item could not be opened.
+- **Accounts: "Bad request".** **Repair this site** now removes everything the site saved. Before, one unusual cookie could stop the whole repair. The app then tries the site's other entrances by itself. **Details** shows what the site answered.
+- **Open in its own window** (in Accounts, under ⋯): for sites that refuse to work or to sign in inside the app. Sign in there, close the window, and you stay signed in inside the app.
+
 ## New in 1.11
 - **Lock and unlock files.** In **Tools > 🔐 Lock and unlock files**, put a password on any file, or open locked files when you know their password. Unlocking works for PDF, Word, Excel, PowerPoint, ZIP and 7z files. PDFs and modern Office files (DOCX, XLSX, PPTX) stay in their own format when locked. Everything else goes into a locked ZIP that 7-Zip, WinRAR and phone apps can open. Encryption is AES-256. Files are never cracked: without the password they can't be opened, and a lost password can't be recovered.
 - **Show or hide a password** with the eye button on every password box.

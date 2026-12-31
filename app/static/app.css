@@ -752,7 +752,14 @@ main:has(#view-accounts.on.site-open) { overflow: hidden; }
 .acc-search input { flex: 1; font-size: 15px; padding: 10px 14px; border-radius: 22px; }
 .acc-search .acc-logo { width: 30px; height: 30px; }
 .ib-err { display: flex; gap: 10px; align-items: center; padding: 8px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
-.ib-err span { flex: 1; }
+.ib-err { flex-wrap: wrap; }
+.ib-err span { flex: 1; min-width: 240px; }
+.ib-more { flex-basis: 100%; margin: 0; max-height: 260px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; direction: ltr; text-align: left; }
+.ib-wait button { pointer-events: auto; }
+.ib-wait span { max-width: 460px; text-align: center; }
+.pl-yt { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; z-index: 1; }
+.pl-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
+.pl-note span { flex: 1; min-width: 220px; }
 .ib-menu { max-height: calc(100% - 12px); overflow: auto; }
 body.ib-maxed #accView { position: fixed; inset: 0; z-index: 40; border: 0; border-radius: 0; }
 body.ib-maxed #ibMax { color: var(--accent-2); }

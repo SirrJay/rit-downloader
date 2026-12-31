@@ -107,7 +107,9 @@ def js_keys():
 
 
 # Messages from search by picture, the tools and the accounts (shown through t())
-EXTRA = ["Results for your picture", "Reading the text in the picture...", "Searching...", "Comparing the pictures...",
+EXTRA = ["A site is open in its own window. Finish there, then close that window.",
+         "YouTube asks this internet connection to prove that you are not a robot. Signing in to YouTube in Accounts solves it.",
+         "Results for your picture", "Reading the text in the picture...", "Searching...", "Comparing the pictures...",
          "The picture could not be read. Try another one.",
          "No text was found in this picture. Try Google Lens, or a picture that shows the title.",
          "Nothing was found for the text in this picture.", "Choose a picture (up to 40 MB).",

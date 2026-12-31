@@ -484,7 +484,32 @@ def _open_stream(d):
     opts = E.ydl_opts_from_args(E.base_args(s) + ["--no-playlist"])
     opts["logger"] = E._QuietLogger()
     q = int(d.get("quality") or s.get("stream_quality") or 720)
-    return streamer.open_remote(d.get("url"), opts, q, bool(d.get("audio")), fresh=bool(d.get("fresh")))
+    url = d.get("url")
+    look = lambda o: streamer.open_remote(url, o, q, bool(d.get("audio")), fresh=bool(d.get("fresh")))
+    tube = browserctl.site_for(url) == "youtube"
+    if tube and time.time() < _robot[0] and not d.get("retry"):
+        raise RuntimeError("Sign in to confirm you're not a bot")      # asked a moment ago: asking again makes it last longer
+    try:
+        return look(opts)
+    except Exception as ex:
+        code = E.classify_error(str(ex))[0]
+        if code in ("bot", "ratelimit", "age", "private", "members"):
+            mine = dict(opts)
+            E.account_cookies(s, url, mine)                            # the sign-in from Accounts, when there is one
+            if mine.get("cookiefile") and mine.get("cookiefile") != opts.get("cookiefile"):
+                try:
+                    return look(mine)
+                except Exception as ex2:
+                    ex, code = ex2, E.classify_error(str(ex2))[0]
+        if tube and code == "bot":
+            _robot[0] = time.time() + 600
+        raise ex
+
+
+_robot = [0.0]        # until when YouTube is left alone after it asked for a robot check
+
+
+ROBOT = "YouTube asks this internet connection to prove that you are not a robot. Signing in to YouTube in Accounts solves it."
 
 
 @app.post("/api/stream/open")
@@ -495,7 +520,8 @@ def stream_open():
     try:
         sess = _open_stream(d)
     except Exception as ex:
-        return jsonify(error=E.clean_error(ex)), 400
+        code = E.classify_error(str(ex))[0]
+        return jsonify(error=ROBOT if code == "bot" else E.clean_error(ex), code=code), 400
     return jsonify({k: sess.get(k) for k in ("id", "kind", "type", "duration", "title", "thumb", "channel", "vid",
                                              "height", "heights", "quality")})
 
@@ -771,7 +797,7 @@ def accounts_view():
     try:
         v = browserctl.view(site)
     except Exception as ex:
-        return jsonify(error=str(ex) or "The browser could not be started."), 400
+        return jsonify(error=str(ex) or "The browser could not be started.", window=browserctl.own_window()), 400
     v["downloads"] = os.path.join(E.settings.get()["download_dir"], "Rit Accounts")
     return jsonify(v)
 
@@ -790,16 +816,26 @@ def accounts_closeview():
     return jsonify(ok=True)
 
 
-@app.post("/api/accounts/open")
-def accounts_open():
-    site = (request.get_json() or {}).get("site")
+@app.get("/api/accounts/window")
+def accounts_window():
+    return jsonify(open=browserctl.own_window())
+
+
+@app.post("/api/accounts/window")
+def accounts_window_set():
+    """A site in an ordinary window of the app's browser profile, for sites that refuse to work any other way."""
+    d = request.get_json() or {}
+    if d.get("close"):
+        browserctl.close_own_window()
+        return jsonify(open=browserctl.own_window())
+    site, url = d.get("site"), str(d.get("url") or "")
     if site not in browserctl.SITES:
         abort(400)
     try:
-        browserctl.open_site(site)
+        browserctl.open_own_window(url if url.startswith("https://") else browserctl.SITES[site][1])
     except Exception as ex:
-        return jsonify(error=str(ex)), 400
-    return jsonify(ok=True)
+        return jsonify(error=str(ex) or "The browser could not be started."), 400
+    return jsonify(open=True)
 
 
 @app.post("/api/accounts/repair")

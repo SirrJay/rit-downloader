@@ -39,7 +39,7 @@ const InBrowser = (() => {
 
   const S = { site: "", info: {}, page: null, br: null, cur: "", pages: {}, popups: {}, titles: {}, url: "", w: 0, h: 0,
               shown: false, ready: false, box: null, onState: null, cursorT: 0, name: "", logo: "",
-              news: {}, onNews: null, left: {}, usedAt: Date.now(), zoom: {}, max: false, fixed: {}, signedIn: false };
+              news: {}, onNews: null, left: {}, usedAt: Date.now(), zoom: {}, max: false, fixed: {}, sent: {}, tell: false, winT: 0, signedIn: false };
   // S.pages[site] = target id of the site's page; S.popups[site] = [target ids of pop-ups and new tabs it opened]
 
   // ------------------------------------------------------------------ the panel
@@ -117,29 +117,76 @@ const InBrowser = (() => {
     } catch { toast(t("The browser could not be started."), "bad"); }
   }
   // ------------------------------------------------------------------ a site that answers with an error
-  function problem(status) {
+  function problem(status, response) {
     const box = $("#ibErr");
-    if (!status) { box.classList.add("hidden"); return; }
-    // 400 and 431 come from what the site saved here (old or oversized sign-in data): start clean by itself when nothing is lost
-    if ((status === 400 || status === 431) && !S.signedIn && !S.fixed[S.site]) { S.fixed[S.site] = true; return repair(true); }
-    box.innerHTML = `<span>⚠ ${esc(t("{name} answered with an error ({n}).", { name: S.name, n: status }))}</span>
+    if (!status) {
+      if (S.tell) { S.tell = false; toast(t("Repaired. Sign in again if the site asks."), "ok"); }        // only said once the site really opens
+      box.classList.add("hidden"); return;
+    }
+    // 400 and 431: first start clean (old or oversized sign-in data), then try the site's other doors, when nothing is lost by it
+    const step = S.fixed[S.site] || 0, others = S.info.others || [];
+    if ((status === 400 || status === 431) && !S.signedIn && step <= others.length) {
+      S.fixed[S.site] = step + 1;
+      if (!step) return repair(true);
+      wait(true, t("Trying another way in...")); setTimeout(settle, 6000);
+      return go(others[step - 1]);
+    }
+    S.tell = false; wait(false);
+    bar(`⚠ ${t("{name} answered with an error ({n}).", { name: S.name, n: status })} ${t("It often works in an ordinary window.")}`, status < 500, () => details(response));
+  }
+  function bar(text, canRepair, more) {
+    const box = $("#ibErr");
+    box.innerHTML = `<span>${esc(text)}</span>
+      <button class="btn sm primary" data-fix="window">${esc(t("Open in its own window"))}</button>
       <button class="btn sm" data-fix="again">${esc(t("Try again"))}</button>
-      ${status < 500 ? `<button class="btn sm" data-fix="repair">${esc(t("Repair this site"))}</button>` : ""}`;
+      ${canRepair ? `<button class="btn sm" data-fix="repair">${esc(t("Repair this site"))}</button>` : ""}
+      ${more ? `<button class="btn sm ghost" data-fix="more">${esc(t("Details"))}</button><pre class="ib-more hidden"></pre>` : ""}`;
     box.classList.remove("hidden");
     box.onclick = (e) => {
       const b = e.target.closest("[data-fix]"); if (!b) return;
-      if (b.dataset.fix === "again") { box.classList.add("hidden"); go(S.info.url); }
+      if (b.dataset.fix === "more") { const p = $(".ib-more", box); p.textContent = more(); p.classList.toggle("hidden"); }
+      else if (b.dataset.fix === "window") ownWindow();
+      else if (b.dataset.fix === "again") { box.classList.add("hidden"); go(S.info.url); }
       else if (confirmInline(t("Repair {name}? It forgets what the site saved here, so you sign in again.", { name: S.name }))) repair(false);
     };
   }
+  /** What was asked and answered, for a screenshot. Cookies only by name and size, never what is in them. */
+  function details(r) {
+    if (!r) return "";
+    const pick = (h, skip) => Object.entries(h || {}).filter(([k]) => !skip.test(k)).map(([k, x]) => `  ${k}: ${String(x).slice(0, 140)}`).join("\n");
+    const req = S.sent[r.rid] || {}, ck = Object.entries(req).find(([k]) => /^cookie$/i.test(k));
+    const names = ck ? ck[1].split("; ").map((c) => { const i = c.indexOf("="); return `${c.slice(0, i)}(${c.length - i - 1})`; }).join(" ") : "none";
+    return `Rit Downloader · ${new Date().toISOString()}\n${r.status} ${r.url.split("?")[0]}\n${S.info.browser} · ${r.protocol || ""} · ${r.remoteIPAddress || ""}\nCookies: ${names}\nSent:\n${pick(req, /^(cookie|authorization|x-client-data)$/i)}\nAnswered:\n${pick(r.headers, /^(set-cookie|content-security-policy.*|report-to|nel|permissions-policy)$/i)}`;
+  }
+  // ------------------------------------------------------------------ an ordinary window, for sites that refuse anything else
+  async function ownWindow(url) {
+    const site = S.site;
+    try { await api("accounts/window", { site, url: url || S.url }); } catch (e) { return toast(t(e.message), "bad"); }
+    if (S.max) maximize(false);
+    if (S.page) S.page.close(); if (S.br) S.br.close();
+    S.page = S.br = null; S.ready = false; S.pages = {}; S.popups = {}; S.titles = {}; S.cur = ""; renderPages();
+    $("#ibErr").classList.add("hidden"); $("#ibImg").removeAttribute("src");
+    waitWindow();
+  }
+  const settle = () => { if (!S.winT) wait(false); };          // a page that sends no picture must not wait forever
+  function waitWindow() {
+    clearInterval(S.winT);
+    wait(true, t("The site is open in its own window. Sign in or look around there, then close that window: everything stays signed in here."), true);
+    S.winT = setInterval(async () => {
+      const r = await api("accounts/window").catch(() => null);
+      if (!r || r.open) return;
+      clearInterval(S.winT); S.winT = 0; wait(true, t("Opening...")); S.fixed = {};
+      if (S.shown) reopen(); else S.site = "";
+    }, 1500);
+  }
   async function repair(auto) {
     const site = S.site; $("#ibErr").classList.add("hidden");
+    S.fixed[site] = 1; S.tell = !auto;
     wait(true, t("Repairing the site..."));
     try { await api("accounts/repair", { site }); } catch (e) { wait(false); return toast(t(e.message), "bad"); }
     if (S.site !== site) return;
-    if (!auto) toast(t("Repaired. Sign in again if the site asks."), "ok");
     go(S.info.url);
-    setTimeout(() => wait(false), 4000);
+    setTimeout(settle, 4000);
   }
   // ------------------------------------------------------------------ news and fresh pages
   function news(tid, title) {              // "(3) WhatsApp": the number of new messages or notifications
@@ -173,8 +220,11 @@ const InBrowser = (() => {
     }
   }
 
-  function wait(on, text) {
+  function wait(on, text, done) {
     const w = $("#ibWait"); if (!w) return;
+    let b = w.querySelector("button");
+    if (done && !b) { b = document.createElement("button"); b.className = "btn sm"; w.appendChild(b); b.onclick = () => api("accounts/window", { close: true }).catch(() => {}); }
+    if (b) { b.textContent = t("Close that window and go on"); b.classList.toggle("hidden", !done); }
     w.classList.toggle("hidden", !on);
     if (text) w.querySelector("span").textContent = text;
   }
@@ -196,7 +246,7 @@ const InBrowser = (() => {
     $("#ibImg").removeAttribute("src");
     let info;
     try { info = await api("accounts/view", { site }); }
-    catch (e) { wait(true, t(e.message)); return; }
+    catch (e) { if (e.data && e.data.window) waitWindow(); else wait(true, t(e.message)); return; }
     if (S.site !== site) return;
     S.info = info;
     S.pages[site] = info.target;
@@ -261,9 +311,14 @@ const InBrowser = (() => {
       $("#ibImg").src = "data:image/jpeg;base64," + data;
       wait(false);
     };
-    page.on["Network.responseReceived"] = ({ type, frameId, response }) => {       // the page itself, not its parts
+    page.on["Network.requestWillBeSentExtraInfo"] = ({ requestId, headers }) => {
+      const ids = Object.keys(S.sent); if (ids.length > 60) ids.slice(0, 40).forEach((k) => delete S.sent[k]);
+      S.sent[requestId] = headers;
+    };
+    page.on["Network.responseReceived"] = ({ requestId, type, frameId, response }) => {       // the page itself, not its parts
       if (type !== "Document" || frameId !== tid || S.page !== page) return;
-      if (/^https?:/.test(response.url)) problem([400, 431, 500, 502, 503, 504].includes(response.status) ? response.status : 0);
+      response.rid = requestId;
+      if (/^https?:/.test(response.url)) problem([400, 431, 500, 502, 503, 504].includes(response.status) ? response.status : 0, response);
     };
     page.on["Page.frameNavigated"] = ({ frame }) => { if (!frame.parentId) setUrl(frame.url); };
     page.on["Page.navigatedWithinDocument"] = ({ url }) => setUrl(url);
@@ -304,6 +359,7 @@ const InBrowser = (() => {
     S.url = u;
     const box = $("#ibUrl");
     if (box && document.activeElement !== box) box.value = u;
+    if (/^https:\/\/accounts\.google\.com\/.*signin\/rejected/.test(u)) bar("⚠ " + t("Google only allows this sign-in in an ordinary window."), false, "");
     if (S.onState) S.onState();
   }
 
@@ -507,7 +563,7 @@ const InBrowser = (() => {
     const m = $("#ibMenu");
     if (!m.classList.contains("hidden")) return menu(false);
     const items = [["zin", "＋ " + t("Bigger")], ["zout", "－ " + t("Smaller: see more of the page")], ["z0", t("Normal size")],
-      ["pdf", "📄 " + t("Save this page as PDF")], ["png", "🖼 " + t("Save this page as a picture")], ["repair", "🛠 " + t("Repair this site")]];
+      ["pdf", "📄 " + t("Save this page as PDF")], ["png", "🖼 " + t("Save this page as a picture")], ["window", "🗗 " + t("Open in its own window")], ["repair", "🛠 " + t("Repair this site")]];
     m.innerHTML = items.map(([k, l]) => `<button data-m="${k}">${esc(l)}</button>`).join("");
     m.style.left = "auto"; m.style.right = "8px"; m.style.top = "6px";
     menu(true);
@@ -517,6 +573,7 @@ const InBrowser = (() => {
       if (a === "zin") return setZoom(zoomOf() + .1);
       if (a === "zout") return setZoom(zoomOf() - .1);
       if (a === "z0") return setZoom(0);
+      if (a === "window") { menu(false); return ownWindow(); }
       if (a === "repair") { if (confirmInline(t("Repair {name}? It forgets what the site saved here, so you sign in again.", { name: S.name }))) { menu(false); repair(false); } return; }
       menu(false); toast(t("Saving the page..."));
       try { await api("accounts/savepage", { target: S.cur, kind: a }); toast(t("Saved in the “Rit Accounts” folder of your download folder."), "ok"); }

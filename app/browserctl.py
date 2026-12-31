@@ -328,6 +328,7 @@ def _launch(kind, app_url=None):
     port = _free_port()
     args = [exe, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}", f"--remote-allow-origins={_origins()}",
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebarV2",
+            "--disable-quic",         # some networks damage it; the ordinary connection works everywhere
             "--disable-sync", "--password-store=basic" if not paths.IS_WIN else "--disable-background-mode"]
     if kind == "headless":
         args += ["--headless=new", "--window-size=1280,900"]
@@ -372,6 +373,8 @@ def _launch(kind, app_url=None):
 def _port():
     """DevTools port of the running profile (visible window first), starting it invisibly if needed."""
     with _lock:
+        if own_window():
+            raise RuntimeError(IN_WINDOW)
         _last_use[0] = time.time()
         for k in ("window", "headless"):
             p = _alive(k)
@@ -387,6 +390,66 @@ def stop_headless():
             _end(p["pid"], p["port"])
         _procs.pop("headless", None)
         _views.clear()
+
+
+# --------------------------------------------------------------------------- a site in an ordinary window
+IN_WINDOW = "A site is open in its own window. Finish there, then close that window."
+_own = {"proc": None, "at": 0.0}
+
+
+def own_window():
+    """Is the app profile open in an ordinary browser window (see open_own_window)?"""
+    p = _own["proc"]
+    if p is None:
+        return False
+    if p.poll() is None or time.time() - _own["at"] < 3 or _profile_in_use():
+        return True
+    _own["proc"] = None
+    _cache["at"] = 0
+    return False
+
+
+def open_own_window(url):
+    """Some sites refuse to work or to sign in anywhere but in an ordinary window. This is one: the same browser and the
+    same profile, not controlled by the app in any way. What is signed in there stays signed in inside the app."""
+    exe = browser_path()
+    if not exe:
+        raise RuntimeError("No Chrome, Edge or Brave was found on this computer. Install one of them to use Accounts.")
+    with _lock:
+        if own_window():
+            raise RuntimeError(IN_WINDOW)
+        for k in ("window", "headless"):
+            p = _alive(k)
+            if p:
+                _end(p["pid"], p["port"])
+            _procs.pop(k, None)
+        _views.clear()
+        left = _running()
+        if left:
+            _end(left[0], left[1])
+        os.makedirs(PROFILE, exist_ok=True)
+        _own.update(at=time.time(), proc=subprocess.Popen(
+            [exe, f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
+             "--new-window", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_clean_env()))
+
+
+def close_own_window():
+    """Close that window the way its own X button does, so everything signed in is saved."""
+    p = _own["proc"]
+    if p is None:
+        return
+    pids = [p.pid] if p.poll() is None else [x[0] for x in _scan()]
+    for pid in pids:
+        try:
+            if paths.IS_WIN:
+                subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True, timeout=15, creationflags=NOWINDOW)
+            else:
+                os.kill(pid, 15)
+        except Exception:
+            pass
+    end = time.time() + 10
+    while time.time() < end and own_window():
+        time.sleep(0.3)
 
 
 def _ws(url):
@@ -448,6 +511,8 @@ SITES = {   # id: (name, start page, cookie domain, cookie that means "signed in
     "vimeo": ("Vimeo", "https://vimeo.com/", "vimeo.com", ("vimeo",)),
     "google": ("Google", "https://www.google.com/", "google.com", ("SAPISID", "__Secure-3PAPISID")),
 }
+# other doors to a site whose front page answers with an error
+OTHER_START = {"snapchat": ("https://www.snapchat.com/web", "https://accounts.snapchat.com/v2/login", "https://www.snapchat.com/spotlight")}
 _cache = {"at": 0, "cookies": []}
 
 
@@ -457,6 +522,7 @@ def _belongs(domain, dom):
     return d == dom or d.endswith("." + dom)
 
 
+_last_status = {}
 last_error = [""]      # why the sign-in status could not be read (shown on the Accounts page)
 
 
@@ -543,7 +609,7 @@ def view(site):
     ua, meta = _ua(ver)
     _cache["at"] = 0
     return {"ws": f"ws://127.0.0.1:{port}/devtools/page/{tid}", "browser_ws": ver.get("webSocketDebuggerUrl"),
-            "target": tid, "url": SITES[site][1], "fresh": fresh, "ua": ua, "meta": meta,
+            "target": tid, "url": SITES[site][1], "others": list(OTHER_START.get(site, ())), "browser": ver.get("Browser") or "", "fresh": fresh, "ua": ua, "meta": meta,
             "rename": _wrong_name(ver)}         # only when the name could not be fixed at the start: the browser's own is best
 
 
@@ -594,23 +660,6 @@ def close_view(site):
                 pass
 
 
-def open_site(site):
-    """Open a site in its own window of the app profile (the window shares the profile's sign-ins)."""
-    url = SITES[site][1] if site in SITES else site
-    with _lock:
-        w = _alive("window")
-        if w:
-            try:
-                _cdp(w["port"], "Target.createTarget", {"url": url, "newWindow": True})
-                _cache["at"] = 0
-                return
-            except Exception:
-                pass
-        stop_headless()                   # one browser per profile: the visible one takes over
-        _launch("window", app_url=url)
-    _cache["at"] = 0
-
-
 def all_cookies(max_age=20):
     with _lock:
         if time.time() - _cache["at"] < max_age:
@@ -629,6 +678,8 @@ def status():
     """{site: signed in?} - cheap when the profile was never used."""
     if not profile_exists() or not browser_path():
         return {k: False for k in SITES}
+    if own_window():
+        return {k: _last_status.get(k, False) for k in SITES}
     try:
         cookies = all_cookies()
         last_error[0] = ""
@@ -639,6 +690,7 @@ def status():
     for k, (_, _, dom, names) in SITES.items():
         mine = [c for c in cookies if _belongs(c.get("domain"), dom)]
         out[k] = any(c["name"] in names for c in mine) if names else bool(mine)
+    _last_status.update(out)
     return out
 
 
@@ -646,16 +698,24 @@ def sign_out(site, cache=False):
     _, _, dom, _ = SITES[site]
     with _lock:
         port = _port()
-        gone, origins = [], {"/".join(SITES[site][1].split("/")[:3])}
-        for c in all_cookies(0):
-            if _belongs(c.get("domain"), dom):     # a cookie that expired long ago is removed at once
-                x = {k: c[k] for k in ("name", "domain", "path", "secure", "httpOnly", "sameSite", "partitionKey",
-                                       "sourceScheme", "priority") if k in c}
-                x.update(value="", expires=1)
-                gone.append(x)
-                origins.add("https://" + c["domain"].lstrip("."))
-        if gone:
-            _cdp(port, "Storage.setCookies", {"cookies": gone})
+        origins = {"/".join(SITES[site][1].split("/")[:3])}
+        mine = lambda: [c for c in all_cookies(0) if _belongs(c.get("domain"), dom)]
+        gone = mine()
+        if gone:           # one by one: a single odd cookie must never keep the others from being removed
+            origins |= {"https://" + c["domain"].lstrip(".") for c in gone}
+            b = _browser_session(port)
+            try:
+                tid = b.call("Target.createTarget", {"url": "about:blank", "background": True})["targetId"]
+                sid = b.call("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
+                for c in gone:
+                    x = {k: c[k] for k in ("name", "domain", "path", "partitionKey") if k in c}
+                    try:
+                        b.call("Network.deleteCookies", x, session=sid)
+                    except Exception:
+                        pass
+                b.call("Target.closeTarget", {"targetId": tid})
+            finally:
+                b.close()
         for origin in origins:
             try:        # sites such as WhatsApp keep the sign-in in their own storage, not in cookies
                 _cdp(port, "Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "all"})

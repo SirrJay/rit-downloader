@@ -566,6 +566,8 @@ const Tools = (() => {
   }
   return {
     takeDrop,
+    /** Show a site in Accounts, at this address. */
+    openSite(site, url) { A.tab = site; A.go = url || ""; showView("accounts"); },
     onView(v) {
       T.view = v;
       if (v === "tools") poll(); else ToolPlayer.pause();        // its controls are here, so it waits here

@@ -12,9 +12,84 @@ const Player = (() => {
     pos: LS("pos", {}), dur: LS("dur", {}), done: LS("done", {}), sleepAt: null, sleepEnd: false, side: "queue", loaded: false,
     mode: "direct", base: 0, src: null, token: 0, lastKey: null, quality: LS("quality", 0), info: null,
     fixes: 0, fixedAt: 0, abA: null, abB: null, prog: { t: -1, at: 0 }, preloaded: null,
-    sel: new Set(), selMode: false, loadedKey: null, resumeAt: 0, sound: LS("sound", ""),
+    sel: new Set(), selMode: false, loadedKey: null, startedAt: 0, resumeAt: 0, sound: LS("sound", ""),
   };
-  const v = () => $("#plVideo");
+  const v = () => (YT.on ? YT.face : $("#plVideo"));
+  // ------------------------------------------------------------------ YouTube's own player, when YouTube refuses the direct way
+  // It sits in the same place and obeys the same buttons: "face" answers like a <video> element. Only messages are exchanged with
+  // it, no code from YouTube runs in this page.
+  const YT = {
+    HOST: "https://www.youtube-nocookie.com", on: false, f: null, t: 0, at: 0, d: 0, rate: 1, state: -1, timer: 0, seen: false,
+    cmd(func, ...args) { if (YT.f && YT.f.contentWindow) YT.f.contentWindow.postMessage(JSON.stringify({ event: "command", id: 1, func, args }), YT.HOST); },
+    face: {
+      get currentTime() { const x = YT.t + (YT.state === 1 ? (Date.now() - YT.at) / 1000 * YT.rate : 0); return YT.d ? Math.min(YT.d, x) : x; },
+      set currentTime(x) { YT.t = x; YT.at = Date.now(); YT.cmd("seekTo", x, true); },
+      get duration() { return YT.d || NaN; }, get paused() { return YT.state !== 1 && YT.state !== 3; }, get ended() { return YT.state === 0; },
+      get playbackRate() { return YT.rate; }, set playbackRate(x) { YT.rate = x; YT.cmd("setPlaybackRate", x); },
+      set volume(x) { YT.cmd("setVolume", Math.round(x * 100)); }, set muted(x) { YT.cmd(x ? "mute" : "unMute"); },
+      videoWidth: 0, play() { YT.cmd("playVideo"); return Promise.resolve(); }, pause() { YT.cmd("pauseVideo"); },
+      removeAttribute() {}, load() {}, getAttribute() { return ""; },
+    },
+    close() {
+      clearInterval(YT.timer); if (YT.f) YT.f.remove();
+      Object.assign(YT, { on: false, f: null, t: 0, d: 0, state: -1, seen: false });
+      note("");
+    },
+    id(it) {
+      const m = /(?:[?&]v=|youtu\.be\/|\/(?:shorts|live|embed)\/)([\w-]{11})/.exec(it.url || "");
+      return /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be)\//.test(it.url || "") ? (m ? m[1] : "") : "";
+    },
+    open(it, autoplay, at, code) {
+      const key = cur(), id = YT.id(it), f = document.createElement("iframe");
+      const el = $("#plVideo"); el.onloadedmetadata = null; el.pause(); el.removeAttribute("src"); el.load();
+      Object.assign(YT, { on: true, f, t: at || 0, at: Date.now(), d: it.duration || 0, rate: P.speed, state: -1, seen: false });
+      P.mode = "direct"; P.base = 0; P.src = null; P.loadedKey = key; P.info = { remote: true, tube: true };
+      f.className = "pl-yt"; f.title = "YouTube"; f.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture";
+      f.referrerPolicy = "strict-origin-when-cross-origin";
+      f.src = `${YT.HOST}/embed/${id}?enablejsapi=1&playsinline=1&rel=0&autoplay=${autoplay ? 1 : 0}&start=${Math.floor(at || 0)}&origin=${encodeURIComponent(location.origin)}`;
+      $("#plScreen").appendChild(f);
+      f.onload = () => {
+        let n = 0; clearInterval(YT.timer);
+        YT.timer = setInterval(() => {
+          if (YT.f !== f || YT.seen) return clearInterval(YT.timer);
+          f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), YT.HOST);
+          if (++n > 60) { clearInterval(YT.timer); note(t("YouTube's player did not open. Check the internet connection."), "tube"); }
+        }, 250);
+      };
+      if (autoplay) setTimeout(() => { if (YT.f === f && YT.state !== 1 && YT.state !== 2 && YT.state !== 0) note(t("If the video does not start here, watch it in the YouTube tab, or sign in to YouTube."), "robot"); }, 15000);
+      setLoading(false);
+      $("#plStage").classList.add("is-video");
+      note(code === "bot" || code === "ratelimit" ? t("YouTube asks this connection for a robot check, so the video plays in YouTube's own player. Signing in to YouTube usually ends this.") : t("This video plays in YouTube's own player."), code === "bot" || code === "ratelimit" ? "robot" : "");
+      renderNow(); renderList(); mediaSession(it); renderBadge(); renderResume(); tick();
+    },
+    hear(e) {
+      if (!YT.on || e.origin !== YT.HOST || !YT.f || e.source !== YT.f.contentWindow) return;
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (!YT.seen) { YT.seen = true; YT.cmd("setPlaybackRate", P.speed); YT.cmd("setVolume", Math.round(P.volume * 100)); if (P.muted) YT.cmd("mute"); }
+      if (m.event === "onError") {
+        const own = [101, 150].includes(+m.info);
+        return note(own ? t("The owner of this video only allows it on YouTube itself.") : t("YouTube's player could not play this video."), "tube");
+      }
+      const i = m.info; if (!i || typeof i !== "object") return;
+      if (typeof i.currentTime === "number") { YT.t = i.currentTime; YT.at = Date.now(); }
+      if (i.duration) { YT.d = i.duration; const it = item(cur()); it.duration = i.duration; P.dur[cur()] = i.duration; }
+      if (typeof i.playerState === "number" && i.playerState !== YT.state) {
+        const was = YT.state; YT.state = i.playerState; YT.at = Date.now();
+        renderNow(); renderList();
+        if (YT.state === 1 && was !== 2) { SS("dur", P.dur); if (typeof ToolPlayer !== "undefined") ToolPlayer.pause(); }
+        if (YT.state === 0) return onEnded();
+      }
+      tick();
+    },
+  };
+  window.addEventListener("message", (e) => YT.hear(e));
+  /** A line under the picture. kind: robot = sign in or try again, tube = watch it on YouTube */
+  function note(text, kind) {
+    const n = $("#plNote"); n.classList.toggle("hidden", !text); if (!text) { n.innerHTML = ""; return; }
+    n.innerHTML = `<span>${esc(text)}</span>${kind === "robot" ? `<button class="btn sm primary" data-pn="sign">${esc(t("Sign in to YouTube"))}</button>` : ""}
+      ${kind ? `<button class="btn sm" data-pn="tube">${esc(t("Watch in the YouTube tab"))}</button><button class="btn sm" data-pn="again">${esc(t("Try again"))}</button>` : ""}
+      <button class="btn ghost icon sm" data-pn="x" title="${esc(t("Close"))}">✕</button>`;
+  }
   const cur = () => P.queue[P.index];
   const isRemote = (k) => String(k || "").startsWith("remote:");
   const item = (k) => P.byKey.get(k) || P.remote[k] || { key: k, path: k, title: String(k).split(/[\\/]/).pop(), channel: "",
@@ -51,7 +126,9 @@ const Player = (() => {
     save(); open(true);
     if (!opts.background) showView("player");
   }
-  async function open(autoplay, startAt = null, fresh = false) {
+  async function open(autoplay, startAt = null, fresh = false, retry = false) {
+    if (YT.on) YT.close();
+    note("");
     const key = cur(), el = v(), token = ++P.token;
     if (P.lastKey !== key) { P.fixes = 0; P.preloaded = null; P.abA = P.abB = null; renderAB(); }
     if (P.loadedKey !== key) {        // a new choice starts clean: the one before must not leave its position on it
@@ -69,7 +146,7 @@ const Player = (() => {
     let srcFor;
     try {
       if (isRemote(key)) {
-        const s = await api("stream/open", { url: it.url, audio: !!it.audioOnly, quality: P.quality || undefined, fresh });
+        const s = await api("stream/open", { url: it.url, audio: !!it.audioOnly, quality: P.quality || undefined, fresh, retry });
         if (token !== P.token) return;
         Object.assign(it, { type: s.type, duration: s.duration || it.duration, title: it.title || s.title,
           thumb: it.thumb || s.thumb, channel: it.channel || s.channel, vid: it.vid || s.vid });
@@ -91,10 +168,13 @@ const Player = (() => {
     } catch (e) {
       if (token !== P.token) return;
       setLoading(false);
-      toast(e.message || t("This file could not be played. It may have been moved or deleted."), "bad");
+      const code = (e.data && e.data.code) || "";
+      if (isRemote(key) && YT.id(it) && !["private", "members", "age", "upcoming", "geo", "network"].includes(code)) return YT.open(it, autoplay, startAt, code);
+      renderNow(); renderBadge();
+      toast((e.message && t(e.message)) || t("This file could not be played. It may have been moved or deleted."), "bad");
       return;
     }
-    P.src = srcFor; P.loadedKey = key;
+    P.src = srcFor; P.loadedKey = key; P.startedAt = Date.now();
     const d = it.duration || P.dur[key] || 0;
     // everything you choose starts from the beginning; "Continue from ..." is one click away
     const canResume = startAt != null && startAt > 0, resume = canResume ? startAt : 0;
@@ -127,15 +207,16 @@ const Player = (() => {
     if (Date.now() - P.fixedAt > 60000) P.fixes = 0;      // played fine for a minute: start counting again
     P.fixes++; P.fixedAt = Date.now();
     const at = now();
-    if (P.fixes > 4) {
+    if (P.fixes > (isRemote(key) ? 3 : 4)) {
       setLoading(false);
+      if (isRemote(key) && YT.id(item(key))) return YT.open(item(key), true, at, "");
       toast(t("This file could not be played. It may have been moved or deleted."), "bad");
       if (P.queue.length > 1) setTimeout(() => next(false), 1500);
       return;
     }
     if (P.fixes > 1) toast(t("Playback stalled - reconnecting..."));
     // online links expire, and a stuck converter is best restarted: reopen at the same moment
-    open(true, at, isRemote(key) && (reason === "error" || P.fixes > 2));
+    open(true, at, isRemote(key) && P.fixes === 2);       // looked up again once only: every look-up counts for YouTube
   }
   setInterval(() => {
     const el = v(); if (!cur() || !P.src) return;
@@ -155,14 +236,16 @@ const Player = (() => {
     const b = $("#plBadge"), it = cur() ? item(cur()) : null, i = P.info;
     const qs = $("#plQuality"), lo = $("#plListen"), shot = $("#plShot");
     const remoteVideo = !!(it && it.remote && !it.audioOnly);
-    qs.classList.toggle("hidden", !remoteVideo);
-    lo.classList.toggle("hidden", !(it && it.remote));
+    qs.classList.toggle("hidden", !remoteVideo || YT.on);
+    lo.classList.toggle("hidden", !(it && it.remote) || YT.on);
+    $("#plSound").disabled = YT.on;
     if (it && it.remote) lo.textContent = it.audioOnly ? t("Watch video") : t("Listen only (saves data)");
-    shot.classList.toggle("hidden", !(it && it.type === "video"));
+    shot.classList.toggle("hidden", !(it && it.type === "video") || YT.on);
     if (remoteVideo) qs.value = String(P.quality || 0);
     if (!it || !i) { b.textContent = ""; b.className = "pl-badge hidden"; return; }
     let txt;
-    if (i.remote) txt = t("Streaming online") + (i.height && !i.audio ? ` · ${i.height}p` : "");
+    if (i.tube) txt = t("YouTube's own player");
+    else if (i.remote) txt = t("Streaming online") + (i.height && !i.audio ? ` · ${i.height}p` : "");
     else if (i.mode === "direct") txt = t("Original file");
     else if (i.mode === "remux") txt = t("Converted on the fly") + " · " + t("no quality loss");
     else txt = t("Converted on the fly") + (i.encoder && i.encoder !== "libx264" ? " · " + t("graphics card") : "");
@@ -200,7 +283,7 @@ const Player = (() => {
     open(true, at);
   }
   function seekTo(target) {
-    const el = v(); if (!cur() || !P.src) return;
+    const el = v(); if (!cur() || (!P.src && !YT.on)) return;
     const d = total();
     target = Math.max(0, d ? Math.min(d - 0.5, target) : target);
     if (P.mode === "direct") { el.currentTime = target; return; }
@@ -237,7 +320,9 @@ const Player = (() => {
     [FX.src, ...FX.nodes].reduce((a, b) => (a.connect(b), b)).connect(FX.ctx.destination);
     FX.ctx.resume().catch(() => {});
   }
-  function toggle() { const el = v(); if (!cur()) { if (P.queue.length) { P.index = 0; open(true); } return; } el.paused ? el.play().catch(() => {}) : el.pause(); }
+  function toggle() { const el = v(); if (!cur()) { if (P.queue.length) { P.index = 0; open(true); } return; }
+    if (!P.src && !YT.on) { open(true); return; }          // it could not be opened before: try again
+    el.paused ? el.play().catch(() => {}) : el.pause(); }
   function next(manual = true) {
     if (!P.queue.length) return;
     if (P.repeat === "one" && !manual) { seekTo(0); v().play().catch(() => {}); return; }
@@ -252,6 +337,7 @@ const Player = (() => {
   }
   const seekBy = (s) => seekTo(now() + s);
   function stop() {
+    if (YT.on) YT.close(); note("");
     const el = v(); el.pause(); el.removeAttribute("src"); el.load(); P.index = -1; P.loadedKey = null; P.resumeAt = 0; renderResume(); P.token++; P.src = null; P.info = null;
     save(); setLoading(false); renderNow(); renderBadge();
     api("player/stop", {}).catch(() => {});      // stop any converter still running
@@ -286,8 +372,8 @@ const Player = (() => {
     const bits = it ? [it.channel, it.type === "audio" ? t("Audio") : t("Video"), it.remote ? t("Streaming online") : "", fmtDate(it.date)] : [];
     $("#plSub").textContent = it ? bits.filter(Boolean).join(" · ") : t("Choose something from your downloads.");
     const cover = $("#plCover");
-    if (it && it.type === "audio" && it.thumb) { cover.src = it.thumb; cover.classList.remove("hidden"); } else cover.classList.add("hidden");
-    $("#plArt").classList.toggle("hidden", !(it && it.type === "audio" && !it.thumb));
+    if (it && !YT.on && it.type === "audio" && it.thumb) { cover.src = it.thumb; cover.classList.remove("hidden"); } else cover.classList.add("hidden");
+    $("#plArt").classList.toggle("hidden", !(it && !YT.on && it.type === "audio" && !it.thumb));
     $("#plDownload").classList.toggle("hidden", !it);
     const playing = it && !el.paused;
     $$(".pl-playbtn").forEach((b) => { b.innerHTML = playing ? ICON_PAUSE : ICON_PLAY; b.title = playing ? t("Pause") : t("Play"); });
@@ -297,7 +383,7 @@ const Player = (() => {
     $("#plRepeat").title = { off: t("Repeat: off"), all: t("Repeat: all"), one: t("Repeat: this one") }[P.repeat];
     $("#plSpeed").value = String(P.speed);
     $("#plVol").value = P.muted ? 0 : P.volume;
-    $("#plPip").classList.toggle("hidden", !(it && it.type === "video" && document.pictureInPictureEnabled));
+    $("#plPip").classList.toggle("hidden", !(it && it.type === "video" && document.pictureInPictureEnabled) || YT.on);
     const onPlayer = $("#view-player").classList.contains("on");
     $("#miniPlayer").classList.toggle("hidden", !it || onPlayer);
     if (it) {
@@ -326,6 +412,8 @@ const Player = (() => {
     if ("mediaSession" in navigator && d && navigator.mediaSession.setPositionState) {
       try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: el.playbackRate, position: Math.min(c, d) }); } catch { /* ignore */ }
     }
+    // the next one is prepared after half a minute of real listening, not at once: every look-up counts for YouTube's robot check
+    if (!YT.on && !el.paused && (Date.now() - P.startedAt > 30000 || (d && d - c < 25))) preloadNext();
     if (P.abB != null && c >= P.abB && !el.paused) seekTo(P.abA);
     if (P.sleepAt && Date.now() >= P.sleepAt) { el.pause(); P.sleepAt = null; $("#plSleep").value = "0"; toast(t("Sleep timer: playback stopped."), "ok"); }
     updateSleepLabel();
@@ -481,11 +569,19 @@ const Player = (() => {
     } catch { /* ignore */ }
   }
 
+  function onEnded() {
+    // a converted / online stream that ends early lost its connection: carry on instead of skipping ahead
+    const d = total(); if (cur() && d && now() < d - 8 && !YT.on && (P.mode === "pipe" || isRemote(cur()))) { repair("ended"); return; }
+    const key = cur(); if (key) { P.done[key] = true; P.pos[key] = 0; SS("done", P.done); SS("pos", P.pos); }
+    if (P.sleepEnd) { P.sleepEnd = false; $("#plSleep").value = "0"; renderNow(); toast(t("Sleep timer: playback stopped."), "ok"); return; }
+    next(false);
+  }
+
   // ------------------------------------------------------------------ events
   function bind() {
-    const el = v();
+    const el = $("#plVideo");
     el.addEventListener("timeupdate", tick);
-    el.addEventListener("playing", () => { setLoading(false); preloadNext(); });
+    el.addEventListener("playing", () => setLoading(false));
     el.addEventListener("waiting", () => setLoading(true));
     el.addEventListener("canplay", () => setLoading(false));
     el.addEventListener("play", () => {
@@ -494,12 +590,14 @@ const Player = (() => {
       renderNow(); renderList();
     });
     el.addEventListener("pause", () => { renderNow(); renderList(); tick(); });
-    el.addEventListener("ended", () => {
-      // a converted / online stream that ends early lost its connection: carry on instead of skipping ahead
-      const d = total(); if (cur() && d && now() < d - 8 && (P.mode === "pipe" || isRemote(cur()))) { repair("ended"); return; }
-      const key = cur(); if (key) { P.done[key] = true; P.pos[key] = 0; SS("done", P.done); SS("pos", P.pos); }
-      if (P.sleepEnd) { P.sleepEnd = false; $("#plSleep").value = "0"; renderNow(); toast(t("Sleep timer: playback stopped."), "ok"); return; }
-      next(false);
+    el.addEventListener("ended", onEnded);
+    $("#plNote").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pn]"); if (!b) return;
+      const a = b.dataset.pn, it = cur() ? item(cur()) : {};
+      if (a === "x") note("");
+      if (a === "again") open(true, now(), true, true);
+      if (a === "tube") { v().pause(); Tools.openSite("youtube", it.url); }
+      if (a === "sign") { v().pause(); Tools.openSite("youtube", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"); }
     });
     el.addEventListener("error", () => {
       const key = cur(); if (!key || !el.getAttribute("src")) return;
@@ -522,8 +620,8 @@ const Player = (() => {
     $("#plShuffle").addEventListener("click", () => { P.shuffle = !P.shuffle; SS("shuffle", P.shuffle); renderNow(); toast(P.shuffle ? t("Shuffle on") : t("Shuffle off")); });
     $("#plRepeat").addEventListener("click", () => { P.repeat = { off: "all", all: "one", one: "off" }[P.repeat]; SS("repeat", P.repeat); renderNow(); });
     $("#plSpeed").addEventListener("change", (e) => setSpeed(e.target.value));
-    $("#plVol").addEventListener("input", (e) => { P.volume = +e.target.value; P.muted = P.volume === 0; el.volume = P.volume; el.muted = P.muted; SS("volume", P.volume); });
-    $("#plMute").addEventListener("click", () => { P.muted = !P.muted; el.muted = P.muted; renderNow(); });
+    $("#plVol").addEventListener("input", (e) => { P.volume = +e.target.value; P.muted = P.volume === 0; v().volume = P.volume; v().muted = P.muted; SS("volume", P.volume); });
+    $("#plMute").addEventListener("click", () => { P.muted = !P.muted; v().muted = P.muted; renderNow(); });
     $("#plFull").addEventListener("click", fullscreen);
     $("#plPip").addEventListener("click", () => { if (document.pictureInPictureElement) document.exitPictureInPicture(); else el.requestPictureInPicture().catch(() => {}); });
     $("#plQuality").addEventListener("change", (e) => {
@@ -572,9 +670,9 @@ const Player = (() => {
       if (k === " " || k === "k" || k === "K") { e.preventDefault(); toggle(); }
       else if (k === "ArrowRight" || k === "l") { e.preventDefault(); e.shiftKey ? next(true) : seekBy(k === "l" ? 30 : 10); }
       else if (k === "ArrowLeft" || k === "j") { e.preventDefault(); e.shiftKey ? prev() : seekBy(-10); }
-      else if (k === "ArrowUp" && onPlayer) { e.preventDefault(); el.volume = P.volume = Math.min(1, P.volume + 0.1); SS("volume", P.volume); renderNow(); }
-      else if (k === "ArrowDown" && onPlayer) { e.preventDefault(); el.volume = P.volume = Math.max(0, P.volume - 0.1); SS("volume", P.volume); renderNow(); }
-      else if (k === "m" || k === "M") { P.muted = !P.muted; el.muted = P.muted; renderNow(); }
+      else if (k === "ArrowUp" && onPlayer) { e.preventDefault(); v().volume = P.volume = Math.min(1, P.volume + 0.1); SS("volume", P.volume); renderNow(); }
+      else if (k === "ArrowDown" && onPlayer) { e.preventDefault(); v().volume = P.volume = Math.max(0, P.volume - 0.1); SS("volume", P.volume); renderNow(); }
+      else if (k === "m" || k === "M") { P.muted = !P.muted; v().muted = P.muted; renderNow(); }
       else if ((k === "f" || k === "F") && onPlayer) fullscreen();
       else if (k === "n" || k === "N") next(true);
       else if (k === "p" || k === "P") prev();
